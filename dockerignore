@@ -1,0 +1,9 @@
+.git
+.env
+CookEnv/
+venv/
+.venv/
+__pycache__/
+*.pyc
+data/*
+!data/.gitkeep

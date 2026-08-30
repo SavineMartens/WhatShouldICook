@@ -1,6 +1,6 @@
 requests
 beautifulsoup4
-playwright
+playwright==1.48.0
 python-dotenv
 psycopg[binary]
 fastapi
