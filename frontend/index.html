@@ -354,10 +354,10 @@
 </div>
 
 <script>
-  // Change this once the API is deployed — e.g. to your Render URL,
-  // or to an empty string ('') if the frontend ends up served from
-  // the same origin as the API.
-  const API_BASE = 'http://127.0.0.1:8000';
+  // Relative paths work locally and once deployed, since the API now
+  // serves this page itself (see the StaticFiles mount at the bottom
+  // of api.py) — both are always the same origin.
+  const API_BASE = '';
 
   const statusBanner = document.getElementById('status-banner');
 
