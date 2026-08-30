@@ -26,11 +26,11 @@ def get_connection():
 # Recipes
 # ---------------------------------------------------------------------
 
-_RECIPE_COLUMNS = "url, title, method, status, ingredients, error, added_at, fetched_at"
+_RECIPE_COLUMNS = "url, title, method, status, ingredients, error, added_at, fetched_at, source"
 
 
 def _row_to_recipe_dict(row) -> dict:
-    url, title, method, status, ingredients, error, added_at, fetched_at = row
+    url, title, method, status, ingredients, error, added_at, fetched_at, source = row
     entry = {
         "url": url,
         "title": title,
@@ -43,6 +43,8 @@ def _row_to_recipe_dict(row) -> dict:
         entry["method"] = method
     if error is not None:
         entry["error"] = error
+    if source is not None:
+        entry["source"] = source
     return entry
 
 
@@ -69,15 +71,16 @@ def save_recipe(entry: dict) -> None:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                INSERT INTO recipes (url, title, method, status, ingredients, error, added_at, fetched_at)
-                VALUES (%s, %s, %s, %s, %s, %s, COALESCE(%s::timestamptz, now()), %s::timestamptz)
+                INSERT INTO recipes (url, title, method, status, ingredients, error, added_at, fetched_at, source)
+                VALUES (%s, %s, %s, %s, %s, %s, COALESCE(%s::timestamptz, now()), %s::timestamptz, %s)
                 ON CONFLICT (url) DO UPDATE SET
                     title = EXCLUDED.title,
                     method = EXCLUDED.method,
                     status = EXCLUDED.status,
                     ingredients = EXCLUDED.ingredients,
                     error = EXCLUDED.error,
-                    fetched_at = EXCLUDED.fetched_at
+                    fetched_at = EXCLUDED.fetched_at,
+                    source = EXCLUDED.source
                 """,
                 (
                     entry["url"],
@@ -88,6 +91,7 @@ def save_recipe(entry: dict) -> None:
                     entry.get("error"),
                     entry.get("added_at"),
                     entry.get("fetched_at"),
+                    entry.get("source"),
                 ),
             )
         conn.commit()

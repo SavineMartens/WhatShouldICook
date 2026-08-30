@@ -9,6 +9,7 @@ Render's free tier spinning down.
 USAGE:
     python recipe_manager.py add <url> [<url2> ...]
     python recipe_manager.py add <url> --force   # re-extract even if already cached
+    python recipe_manager.py add-manual --title "..." -i "2 cups flour" -i "1 egg" --source "Grandma's cookbook, p.42"
     python recipe_manager.py list
     python recipe_manager.py show <url>
     python recipe_manager.py remove <url>
@@ -25,6 +26,7 @@ USAGE:
 import argparse
 import json
 import sys
+import uuid
 from datetime import datetime, timezone
 
 import db
@@ -67,6 +69,27 @@ def add_recipe(url: str, force: bool = False) -> None:
     db.save_recipe(entry)
 
 
+def add_manual_recipe(title: str, ingredients: list, source: str = None) -> dict:
+    """Save a recipe you type in yourself — no URL, no scraping. Used for
+    anything that isn't a link: a book, something copied by hand, or a
+    future OCR'd photo. Storage-wise this is identical to a scraped
+    recipe, just with a generated placeholder id instead of a real URL."""
+    manual_id = f"manual:{uuid.uuid4()}"
+    now = datetime.now(timezone.utc).isoformat()
+    entry = {
+        "url": manual_id,
+        "title": title,
+        "method": "manual",
+        "status": "ok",
+        "ingredients": [i.strip() for i in ingredients if i.strip()],
+        "source": source,
+        "added_at": now,
+        "fetched_at": now,
+    }
+    db.save_recipe(entry)
+    return entry
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
@@ -74,6 +97,14 @@ if __name__ == "__main__":
     add_p = sub.add_parser("add", help="Add one or more recipe URLs")
     add_p.add_argument("urls", nargs="+")
     add_p.add_argument("--force", action="store_true", help="Re-extract even if already cached")
+
+    add_manual_p = sub.add_parser("add-manual", help="Manually add a recipe (no URL)")
+    add_manual_p.add_argument("--title", required=True)
+    add_manual_p.add_argument(
+        "--ingredient", "-i", action="append", required=True,
+        help="Add one ingredient; repeat -i for each one",
+    )
+    add_manual_p.add_argument("--source", default=None, help="Book, page number, or website (optional)")
 
     sub.add_parser("list", help="List all saved recipes")
 
@@ -105,6 +136,10 @@ if __name__ == "__main__":
     if args.command == "add":
         for url in args.urls:
             add_recipe(url, force=args.force)
+
+    elif args.command == "add-manual":
+        entry = add_manual_recipe(args.title, args.ingredient, args.source)
+        print(f"Added: {entry['title']} ({len(entry['ingredients'])} ingredients)")
 
     elif args.command == "list":
         recipes = db.list_recipes()

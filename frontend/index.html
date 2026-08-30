@@ -176,6 +176,32 @@
 
   input::placeholder { color: var(--chalk-dim); }
 
+  textarea {
+    background: var(--bg-raised-2);
+    border: 1px solid var(--bg-raised-2);
+    border-radius: var(--radius);
+    padding: 0.65rem 0.85rem;
+    color: var(--chalk);
+    font-family: var(--font-body);
+    font-size: 0.95rem;
+    resize: vertical;
+  }
+  textarea::placeholder { color: var(--chalk-dim); }
+
+  .manual-entry {
+    background: var(--bg-raised);
+    border: 1px solid var(--bg-raised-2);
+    border-radius: var(--radius);
+    margin-top: 0.6rem;
+  }
+  .manual-entry summary { font-size: 0.85rem; color: var(--chalk-dim); padding: 0.7rem 1rem; }
+  .manual-entry form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    padding: 0 1rem 1rem;
+  }
+
   input:focus-visible, button:focus-visible, summary:focus-visible {
     outline: 2px solid var(--mustard);
     outline-offset: 2px;
@@ -343,6 +369,15 @@
       <input type="url" id="recipe-input" placeholder="Paste a recipe link" autocomplete="off" required>
       <button type="submit" class="btn btn-primary" id="recipe-submit">Add</button>
     </form>
+    <details class="manual-entry">
+      <summary>Add manually instead</summary>
+      <form id="manual-recipe-form">
+        <input type="text" id="manual-title-input" placeholder="Recipe name" autocomplete="off" required>
+        <textarea id="manual-ingredients-input" placeholder="One ingredient per line" rows="5" required></textarea>
+        <input type="text" id="manual-source-input" placeholder="Book, page, or website (optional)" autocomplete="off">
+        <button type="submit" class="btn btn-primary">Add</button>
+      </form>
+    </details>
   </section>
 
   <section>
@@ -478,13 +513,21 @@
       }
       body.appendChild(ul);
     }
-    const link = document.createElement('a');
-    link.href = entry.url;
-    link.target = '_blank';
-    link.rel = 'noopener';
-    link.className = 'card-link';
-    link.textContent = 'Open recipe ↗';
-    body.appendChild(link);
+    const isManual = entry.url && entry.url.startsWith('manual:');
+    if (!isManual) {
+      const link = document.createElement('a');
+      link.href = entry.url;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.className = 'card-link';
+      link.textContent = 'Open recipe ↗';
+      body.appendChild(link);
+    } else if (entry.source) {
+      const sourceEl = document.createElement('p');
+      sourceEl.className = 'card-link';
+      sourceEl.textContent = `Source: ${entry.source}`;
+      body.appendChild(sourceEl);
+    }
 
     if (showRemove) {
       const removeBtn = document.createElement('button');
@@ -538,6 +581,33 @@
     }
   });
 
+  document.getElementById('manual-recipe-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const titleInput = document.getElementById('manual-title-input');
+    const ingredientsInput = document.getElementById('manual-ingredients-input');
+    const sourceInput = document.getElementById('manual-source-input');
+
+    const title = titleInput.value.trim();
+    const ingredients = ingredientsInput.value
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const source = sourceInput.value.trim() || null;
+
+    if (!title || ingredients.length === 0) return;
+
+    await api('/recipes/manual', {
+      method: 'POST',
+      body: JSON.stringify({ title, ingredients, source }),
+    });
+
+    titleInput.value = '';
+    ingredientsInput.value = '';
+    sourceInput.value = '';
+    await renderRecipes();
+    await renderMatches();
+  });
+
   // ---------------- Matches ----------------
 
   async function renderMatches() {
@@ -553,7 +623,7 @@
     for (const r of results) {
       const tally = `<span class="tally">${r.matched_count}/${r.total_count}</span>`;
       const details = ingredientCard(
-        { url: r.url, title: r.title, status: 'ok', ingredients: [] },
+        { url: r.url, title: r.title, status: 'ok', ingredients: [], source: r.source },
         { extra: tally }
       );
       const body = details.querySelector('.card-body');

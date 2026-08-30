@@ -88,6 +88,7 @@ def match_recipes(pantry_items: list, db: dict) -> list:
             {
                 "url": url,
                 "title": entry.get("title") or url,
+                "source": entry.get("source"),
                 "matched_count": len(matched),
                 "total_count": len(ingredients),
                 "matched": matched,

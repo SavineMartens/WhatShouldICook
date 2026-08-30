@@ -38,7 +38,7 @@ from pydantic import BaseModel
 import db
 import pantry
 from matching import match_recipes
-from recipe_manager import add_recipe
+from recipe_manager import add_recipe, add_manual_recipe
 
 app = FastAPI(title="recipe-matcher API")
 
@@ -60,6 +60,12 @@ class PantryItemsIn(BaseModel):
 
 class RecipeUrlIn(BaseModel):
     url: str
+
+
+class ManualRecipeIn(BaseModel):
+    title: str
+    ingredients: List[str]
+    source: Optional[str] = None
 
 
 @app.get("/health")
@@ -104,6 +110,13 @@ def add_recipe_endpoint(payload: RecipeUrlIn):
     if entry is None:
         raise HTTPException(status_code=500, detail="Recipe was not saved — check server logs")
     return entry
+
+
+@app.post("/recipes/manual")
+def add_manual_recipe_endpoint(payload: ManualRecipeIn):
+    if not payload.ingredients:
+        raise HTTPException(status_code=422, detail="At least one ingredient is required")
+    return add_manual_recipe(payload.title, payload.ingredients, payload.source)
 
 
 @app.delete("/recipes")
