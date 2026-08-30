@@ -32,6 +32,7 @@ from typing import List, Optional
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import db
@@ -125,3 +126,12 @@ def get_matches(top: Optional[int] = None):
     if top:
         results = results[:top]
     return {"results": results}
+
+
+# Serves the frontend page itself. Mounted last (and at "/") so it acts
+# as a fallback — the API routes above are matched first since they're
+# registered earlier; anything else falls through to this static site,
+# with html=True making "/" resolve to frontend/index.html. This means
+# the same URL serves both the page and the API it talks to, locally
+# and once deployed — no separate frontend hosting needed.
+app.mount("/", StaticFiles(directory="frontend", html=True), name="frontend")
