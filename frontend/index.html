@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>What Should I Cook?</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Work+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #22261F;
+    --bg-raised: #2B3025;
+    --bg-raised-2: #333A2C;
+    --chalk: #EDE6D6;
+    --chalk-dim: #B0AA96;
+    --mustard: #E0A63A;
+    --mustard-dim: #7A5F26;
+    --sage: #8FA875;
+    --sage-dim: #4F5C42;
+    --rust: #C97052;
+    --rust-dim: #6B4437;
+    --radius: 10px;
+    --font-body: 'Work Sans', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    background-image:
+      linear-gradient(rgba(255,255,255,0.015) 1px, transparent 1px);
+    background-size: 100% 2.4em;
+    color: var(--chalk);
+    font-family: var(--font-body);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  a { color: var(--mustard); }
+
+  .wrap {
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 2rem 1.25rem 4rem;
+  }
+
+  header {
+    margin-bottom: 2rem;
+  }
+
+  h1 {
+    font-family: var(--font-body);
+    font-weight: 600;
+    font-size: 2.1rem;
+    color: var(--mustard);
+    margin: 0 0 0.15rem;
+    letter-spacing: -0.01em;
+  }
+
+  header p {
+    margin: 0;
+    color: var(--chalk-dim);
+    font-size: 0.95rem;
+  }
+
+  section {
+    margin-bottom: 2.5rem;
+  }
+
+  h2 {
+    font-family: var(--font-body);
+    font-weight: 600;
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--chalk-dim);
+    margin: 0 0 0.9rem;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+  }
+
+  h2::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--bg-raised-2);
+  }
+
+  /* ---- Pantry chips: styled like little kitchen jar labels ---- */
+
+  #pantry-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    margin-bottom: 1rem;
+    min-height: 2.6rem;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    background: var(--bg-raised);
+    border: 1px solid var(--bg-raised-2);
+    border-radius: 999px;
+    padding: 0.35rem 0.4rem 0.35rem 0.85rem;
+    font-size: 0.92rem;
+    color: var(--chalk);
+    box-shadow: 0 2px 0 rgba(0,0,0,0.15);
+  }
+
+  .chip:nth-child(3n+1) { transform: rotate(-1.2deg); }
+  .chip:nth-child(3n+2) { transform: rotate(0.8deg); }
+  .chip:nth-child(3n)   { transform: rotate(-0.4deg); }
+
+  .chip::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--bg);
+    border: 1px solid var(--chalk-dim);
+    flex-shrink: 0;
+  }
+
+  .chip button {
+    all: unset;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    color: var(--chalk-dim);
+    cursor: pointer;
+    font-size: 0.85rem;
+    line-height: 1;
+  }
+
+  .chip button:hover,
+  .chip button:focus-visible {
+    background: var(--rust-dim);
+    color: var(--chalk);
+  }
+
+  .pantry-empty {
+    color: var(--chalk-dim);
+    font-size: 0.9rem;
+    font-style: italic;
+    padding: 0.4rem 0;
+  }
+
+  .row {
+    display: flex;
+    gap: 0.5rem;
+  }
+
+  input[type="text"], input[type="url"] {
+    flex: 1;
+    background: var(--bg-raised);
+    border: 1px solid var(--bg-raised-2);
+    border-radius: var(--radius);
+    padding: 0.65rem 0.85rem;
+    color: var(--chalk);
+    font-family: var(--font-body);
+    font-size: 0.95rem;
+  }
+
+  input::placeholder { color: var(--chalk-dim); }
+
+  input:focus-visible, button:focus-visible, summary:focus-visible {
+    outline: 2px solid var(--mustard);
+    outline-offset: 2px;
+  }
+
+  button.btn {
+    font-family: var(--font-body);
+    font-weight: 600;
+    font-size: 0.9rem;
+    border: none;
+    border-radius: var(--radius);
+    padding: 0.65rem 1.1rem;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .btn-primary { background: var(--mustard); color: #241C05; }
+  .btn-primary:hover { background: #EEB752; }
+  .btn-primary:disabled { background: var(--mustard-dim); color: var(--chalk-dim); cursor: default; }
+
+  .btn-ghost {
+    background: none;
+    color: var(--rust);
+    font-size: 0.82rem;
+    padding: 0.3rem 0;
+    font-weight: 500;
+  }
+  .btn-ghost:hover { color: #E08E6E; text-decoration: underline; }
+
+  .helper-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 0.5rem;
+  }
+
+  /* ---- Recipe / match cards ---- */
+
+  details.card {
+    background: var(--bg-raised);
+    border: 1px solid var(--bg-raised-2);
+    border-radius: var(--radius);
+    margin-bottom: 0.6rem;
+    overflow: hidden;
+  }
+
+  summary {
+    list-style: none;
+    cursor: pointer;
+    padding: 0.85rem 1rem;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  summary::-webkit-details-marker { display: none; }
+
+  summary::before {
+    content: "▸";
+    color: var(--chalk-dim);
+    transition: transform 0.15s ease;
+    flex-shrink: 0;
+  }
+  details[open] summary::before { transform: rotate(90deg); }
+
+  .card-title {
+    flex: 1;
+    font-size: 0.95rem;
+  }
+
+  .tally {
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    color: var(--sage);
+    background: var(--sage-dim);
+    padding: 0.15rem 0.5rem;
+    border-radius: 6px;
+  }
+
+  .badge {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    padding: 0.15rem 0.5rem;
+    border-radius: 6px;
+    color: var(--chalk-dim);
+    background: var(--bg-raised-2);
+  }
+  .badge.error { color: var(--rust); }
+
+  .card-body {
+    padding: 0 1rem 1rem;
+    font-size: 0.88rem;
+  }
+
+  .ing-group { margin-top: 0.5rem; }
+  .ing-group h3 {
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--chalk-dim);
+    margin: 0 0 0.35rem;
+    font-weight: 600;
+  }
+  .ing-group ul { margin: 0; padding-left: 1.1rem; }
+  .ing-group.have h3 { color: var(--sage); }
+  .ing-group.missing h3 { color: var(--rust); }
+  .ing-group li { margin-bottom: 0.2rem; }
+
+  .card-link {
+    display: inline-block;
+    margin-top: 0.6rem;
+    font-size: 0.82rem;
+  }
+
+  .empty-state {
+    color: var(--chalk-dim);
+    font-size: 0.9rem;
+    padding: 1rem;
+    background: var(--bg-raised);
+    border: 1px dashed var(--bg-raised-2);
+    border-radius: var(--radius);
+  }
+
+  #status-banner {
+    display: none;
+    background: var(--rust-dim);
+    color: var(--chalk);
+    border-radius: var(--radius);
+    padding: 0.7rem 0.9rem;
+    font-size: 0.85rem;
+    margin-bottom: 1.5rem;
+  }
+  #status-banner.show { display: block; }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>What Should I Cook?</h1>
+    <p>Add what you've got. See what you can cook.</p>
+  </header>
+
+  <div id="status-banner"></div>
+
+  <section>
+    <h2>Pantry</h2>
+    <div id="pantry-chips"></div>
+    <form id="pantry-form" class="row">
+      <input type="text" id="pantry-input" placeholder="e.g. flour" autocomplete="off">
+      <button type="submit" class="btn btn-primary">Add</button>
+    </form>
+    <div class="helper-row">
+      <span></span>
+      <button type="button" class="btn-ghost" id="clear-pantry">Start fresh</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Add a recipe</h2>
+    <form id="recipe-form" class="row">
+      <input type="url" id="recipe-input" placeholder="Paste a recipe link" autocomplete="off" required>
+      <button type="submit" class="btn btn-primary" id="recipe-submit">Add</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>What you can make</h2>
+    <div id="matches"></div>
+  </section>
+
+  <section>
+    <h2>All saved recipes</h2>
+    <div id="recipes"></div>
+  </section>
+
+</div>
+
+<script>
+  // Change this once the API is deployed — e.g. to your Render URL,
+  // or to an empty string ('') if the frontend ends up served from
+  // the same origin as the API.
+  const API_BASE = 'http://127.0.0.1:8000';
+
+  const statusBanner = document.getElementById('status-banner');
+
+  function showError(message) {
+    statusBanner.textContent = message;
+    statusBanner.classList.add('show');
+  }
+  function clearError() {
+    statusBanner.classList.remove('show');
+  }
+
+  async function api(path, options = {}) {
+    clearError();
+    let res;
+    try {
+      res = await fetch(API_BASE + path, {
+        headers: { 'Content-Type': 'application/json' },
+        ...options,
+      });
+    } catch (err) {
+      showError("Can't reach the server. Is it running?");
+      throw err;
+    }
+    if (!res.ok) {
+      let detail = res.statusText;
+      try { detail = (await res.json()).detail || detail; } catch (_) {}
+      showError(detail);
+      throw new Error(detail);
+    }
+    return res.status === 204 ? null : res.json();
+  }
+
+  // ---------------- Pantry ----------------
+
+  async function renderPantry() {
+    const { items } = await api('/pantry');
+    const container = document.getElementById('pantry-chips');
+    container.innerHTML = '';
+    if (items.length === 0) {
+      container.innerHTML = '<p class="pantry-empty">Nothing here yet.</p>';
+      return;
+    }
+    for (const item of items) {
+      const chip = document.createElement('span');
+      chip.className = 'chip';
+
+      const label = document.createElement('span');
+      label.textContent = item;
+
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.setAttribute('aria-label', `Remove ${item}`);
+      removeBtn.textContent = '\u00d7';
+      removeBtn.addEventListener('click', async () => {
+        await api(`/pantry/${encodeURIComponent(item)}`, { method: 'DELETE' });
+        await renderPantry();
+        await renderMatches();
+      });
+
+      chip.appendChild(label);
+      chip.appendChild(removeBtn);
+      container.appendChild(chip);
+    }
+  }
+
+  document.getElementById('pantry-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const input = document.getElementById('pantry-input');
+    const value = input.value.trim();
+    if (!value) return;
+    await api('/pantry', { method: 'POST', body: JSON.stringify({ items: [value] }) });
+    input.value = '';
+    await renderPantry();
+    await renderMatches();
+  });
+
+  document.getElementById('clear-pantry').addEventListener('click', async () => {
+    if (!confirm('Clear everything from the pantry?')) return;
+    await api('/pantry', { method: 'DELETE' });
+    await renderPantry();
+    await renderMatches();
+  });
+
+  // ---------------- Recipes ----------------
+
+  function ingredientCard(entry, { extra = '', showRemove = false } = {}) {
+    const details = document.createElement('details');
+    details.className = 'card';
+
+    const statusBadge = entry.status === 'error'
+      ? `<span class="badge error">error</span>`
+      : entry.status === 'no_ingredients_found'
+        ? `<span class="badge">no ingredients found</span>`
+        : '';
+
+    details.innerHTML = `
+      <summary>
+        <span class="card-title">${entry.title || entry.url}</span>
+        ${extra}
+        ${statusBadge}
+      </summary>
+      <div class="card-body"></div>
+    `;
+
+    const body = details.querySelector('.card-body');
+    if (entry.status === 'error') {
+      body.innerHTML = `<p>${entry.error || 'Something went wrong reading this recipe.'}</p>`;
+    } else if (entry.ingredients && entry.ingredients.length) {
+      const ul = document.createElement('ul');
+      for (const ing of entry.ingredients) {
+        const li = document.createElement('li');
+        li.textContent = ing;
+        ul.appendChild(li);
+      }
+      body.appendChild(ul);
+    }
+    const link = document.createElement('a');
+    link.href = entry.url;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.className = 'card-link';
+    link.textContent = 'Open recipe ↗';
+    body.appendChild(link);
+
+    if (showRemove) {
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'btn-ghost';
+      removeBtn.style.marginLeft = '1rem';
+      removeBtn.textContent = 'Remove recipe';
+      removeBtn.addEventListener('click', async (e) => {
+        e.preventDefault(); // don't let the click bubble into <summary> and toggle it
+        if (!confirm(`Remove "${entry.title || entry.url}"?`)) return;
+        await api('/recipes', { method: 'DELETE', body: JSON.stringify({ url: entry.url }) });
+        await renderRecipes();
+        await renderMatches();
+      });
+      body.appendChild(removeBtn);
+    }
+
+    return details;
+  }
+
+  async function renderRecipes() {
+    const { recipes } = await api('/recipes');
+    const container = document.getElementById('recipes');
+    container.innerHTML = '';
+    if (recipes.length === 0) {
+      container.innerHTML = '<p class="empty-state">No recipes saved yet. Paste a link above to get started.</p>';
+      return;
+    }
+    for (const entry of recipes) {
+      container.appendChild(ingredientCard(entry, { showRemove: true }));
+    }
+  }
+
+  document.getElementById('recipe-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const input = document.getElementById('recipe-input');
+    const button = document.getElementById('recipe-submit');
+    const url = input.value.trim();
+    if (!url) return;
+
+    button.disabled = true;
+    button.textContent = 'Reading…';
+    try {
+      await api('/recipes', { method: 'POST', body: JSON.stringify({ url }) });
+      input.value = '';
+      await renderRecipes();
+      await renderMatches();
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Add';
+    }
+  });
+
+  // ---------------- Matches ----------------
+
+  async function renderMatches() {
+    const { results } = await api('/match');
+    const container = document.getElementById('matches');
+    container.innerHTML = '';
+
+    if (results.length === 0) {
+      container.innerHTML = '<p class="empty-state">Nothing matches your pantry yet — add a few ingredients above, or save more recipes.</p>';
+      return;
+    }
+
+    for (const r of results) {
+      const tally = `<span class="tally">${r.matched_count}/${r.total_count}</span>`;
+      const details = ingredientCard(
+        { url: r.url, title: r.title, status: 'ok', ingredients: [] },
+        { extra: tally }
+      );
+      const body = details.querySelector('.card-body');
+      body.innerHTML = '';
+
+      if (r.matched.length) {
+        const group = document.createElement('div');
+        group.className = 'ing-group have';
+        group.innerHTML = `<h3>You have</h3><ul>${r.matched.map(i => `<li>${i}</li>`).join('')}</ul>`;
+        body.appendChild(group);
+      }
+      if (r.missing.length) {
+        const group = document.createElement('div');
+        group.className = 'ing-group missing';
+        group.innerHTML = `<h3>Still need</h3><ul>${r.missing.map(i => `<li>${i}</li>`).join('')}</ul>`;
+        body.appendChild(group);
+      }
+      const link = document.createElement('a');
+      link.href = r.url;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.className = 'card-link';
+      link.textContent = 'Open recipe ↗';
+      body.appendChild(link);
+
+      container.appendChild(details);
+    }
+  }
+
+  // ---------------- Init ----------------
+
+  (async function init() {
+    await renderPantry();
+    await renderRecipes();
+    await renderMatches();
+  })();
+</script>
+</body>
+</html>

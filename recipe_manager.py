@@ -1,0 +1,178 @@
+"""
+recipe_manager.py
+
+Manually add recipe URLs, extract their ingredients (via
+extract_ingredients.py), and store everything in the Supabase
+database (see db.py) instead of local files — so data survives
+Render's free tier spinning down.
+
+USAGE:
+    python recipe_manager.py add <url> [<url2> ...]
+    python recipe_manager.py add <url> --force   # re-extract even if already cached
+    python recipe_manager.py list
+    python recipe_manager.py show <url>
+    python recipe_manager.py remove <url>
+
+    python recipe_manager.py pantry add <item> [<item2> ...]
+    python recipe_manager.py pantry remove <item>
+    python recipe_manager.py pantry list
+
+    python recipe_manager.py match                  # rank all recipes by pantry overlap
+    python recipe_manager.py match --top 5           # just the top 5
+    python recipe_manager.py match --show-missing     # also list what's missing per recipe
+"""
+
+import argparse
+import json
+import sys
+from datetime import datetime, timezone
+
+import db
+import pantry
+from matching import match_recipes
+from extract_ingredients import extract_ingredients
+
+
+def add_recipe(url: str, force: bool = False) -> None:
+    existing = db.get_recipe(url)
+    if not force and existing and existing.get("status") == "ok":
+        print(f"Already have this one — skipping ({url})")
+        return
+
+    added_at = existing["added_at"] if existing else datetime.now(timezone.utc).isoformat()
+
+    print(f"Extracting: {url}")
+    try:
+        result = extract_ingredients(url)
+        entry = {
+            "url": url,
+            "title": result.get("title") or url,
+            "method": result["method"],
+            "ingredients": result["ingredients"],
+            "status": "ok" if result["ingredients"] else "no_ingredients_found",
+            "added_at": added_at,
+            "fetched_at": datetime.now(timezone.utc).isoformat(),
+        }
+        print(f"  -> {entry['title']}: {len(entry['ingredients'])} ingredients ({entry['method']})")
+    except Exception as exc:
+        entry = {
+            "url": url,
+            "status": "error",
+            "error": str(exc),
+            "added_at": added_at,
+            "fetched_at": datetime.now(timezone.utc).isoformat(),
+        }
+        print(f"  failed: {exc}", file=sys.stderr)
+
+    db.save_recipe(entry)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    add_p = sub.add_parser("add", help="Add one or more recipe URLs")
+    add_p.add_argument("urls", nargs="+")
+    add_p.add_argument("--force", action="store_true", help="Re-extract even if already cached")
+
+    sub.add_parser("list", help="List all saved recipes")
+
+    show_p = sub.add_parser("show", help="Show full details for one recipe")
+    show_p.add_argument("url")
+
+    remove_p = sub.add_parser("remove", help="Remove a recipe from the db")
+    remove_p.add_argument("url")
+
+    pantry_p = sub.add_parser("pantry", help="Manage the ingredients you currently have")
+    pantry_sub = pantry_p.add_subparsers(dest="pantry_command", required=True)
+    pantry_add_p = pantry_sub.add_parser("add", help="Add one or more ingredients")
+    pantry_add_p.add_argument("items", nargs="+")
+    pantry_remove_p = pantry_sub.add_parser("remove", help="Remove one ingredient")
+    pantry_remove_p.add_argument("item")
+    pantry_sub.add_parser("list", help="List everything in the pantry")
+    pantry_sub.add_parser("clear", help="Remove everything from the pantry")
+
+    match_p = sub.add_parser(
+        "match", help="Rank saved recipes by how many pantry ingredients they use"
+    )
+    match_p.add_argument("--top", type=int, default=None, help="Only show the top N recipes")
+    match_p.add_argument(
+        "--show-missing", action="store_true", help="List each recipe's missing ingredients"
+    )
+
+    args = parser.parse_args()
+
+    if args.command == "add":
+        for url in args.urls:
+            add_recipe(url, force=args.force)
+
+    elif args.command == "list":
+        recipes = db.list_recipes()
+        if not recipes:
+            print("No recipes saved yet.")
+        for url, entry in recipes.items():
+            title = entry.get("title", url)
+            status = entry.get("status", "?")
+            n_ing = len(entry.get("ingredients", []))
+            print(f"[{status}] {title} — {n_ing} ingredients — {url}")
+
+    elif args.command == "show":
+        entry = db.get_recipe(args.url)
+        if not entry:
+            print("Not found.")
+            sys.exit(1)
+        print(json.dumps(entry, indent=2, ensure_ascii=False))
+
+    elif args.command == "remove":
+        if db.delete_recipe(args.url):
+            print("Removed.")
+        else:
+            print("Not found.")
+
+    elif args.command == "pantry":
+        if args.pantry_command == "add":
+            items = pantry.add_items(args.items)
+            print("Pantry now has:")
+            for i in items:
+                print(f"  - {i}")
+
+        elif args.pantry_command == "remove":
+            if pantry.remove_item(args.item):
+                print(f"Removed '{args.item}' from pantry.")
+            else:
+                print(f"'{args.item}' not found in pantry.")
+
+        elif args.pantry_command == "list":
+            items = pantry.load_pantry()
+            if not items:
+                print("Pantry is empty. Add items with: python recipe_manager.py pantry add <item>")
+            for i in items:
+                print(f"  - {i}")
+
+        elif args.pantry_command == "clear":
+            count = pantry.clear()
+            print(f"Cleared {count} item(s) from the pantry.")
+
+    elif args.command == "match":
+        pantry_items = pantry.load_pantry()
+        if not pantry_items:
+            print("Pantry is empty — add ingredients first, e.g.:")
+            print("  python recipe_manager.py pantry add flour eggs butter")
+            sys.exit(0)
+
+        recipes = db.list_recipes()
+        results = match_recipes(pantry_items, recipes)
+        results = [r for r in results if r["matched_count"] > 0]
+        if not results:
+            print("No recipes match anything in your pantry yet.")
+            sys.exit(0)
+
+        if args.top:
+            results = results[: args.top]
+
+        for r in results:
+            print(f"{r['matched_count']}/{r['total_count']}  {r['title']}  — {r['url']}")
+            if args.show_missing and r["missing"]:
+                print("    missing:")
+                for m in r["missing"]:
+                    print(f"      - {m}")
