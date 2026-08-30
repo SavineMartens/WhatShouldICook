@@ -1,0 +1,8 @@
+requests
+beautifulsoup4
+playwright==1.61.0
+python-dotenv
+psycopg[binary]
+fastapi
+uvicorn[standard]
+aiofiles
