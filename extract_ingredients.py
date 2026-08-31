@@ -271,7 +271,7 @@ def is_measurement_line(line: str) -> bool:
 
 # How many consecutive no-unit lines (e.g. "1 egg", "Maldon salt, for
 # finishing") can bridge a gap between measurement lines within one block.
-MAX_CONSECUTIVE_GAP = 2
+MAX_CONSECUTIVE_GAP = 3
 
 
 # Tesseract sometimes misreads a small vulgar-fraction glyph (½, ¼) as
@@ -358,13 +358,24 @@ def try_unit_density_fallback(soup: BeautifulSoup) -> Optional[list]:
     if not runs:
         return None
 
-    start, end, score = max(runs, key=lambda r: r[2])
-    if score < 3:  # too few measurement-like lines to trust as a real block
+    # Keep every run that independently clears the minimum score, not
+    # just the single best one — a real recipe's sub-sections (main
+    # list, sauce, dressing, ...) can be separated by a stretch of
+    # plain-text lines wide enough to break one contiguous run even
+    # though each section is clearly real ingredients on its own.
+    # Silently dropping a whole valid section is worse than the small
+    # risk of including something extra, especially since ingredients
+    # can be reviewed/edited before saving.
+    qualifying = [r for r in runs if r[2] >= 3]
+    if not qualifying:
         return None
 
-    # Drop section-header lines from the final ingredient output — they're
-    # useful for keeping the block contiguous but aren't ingredients themselves.
-    return [lines[k] for k in range(start, end + 1) if kinds[k] != "header"] or None
+    result = []
+    for start, end, _ in qualifying:
+        # Drop section-header lines from the output — useful for
+        # keeping a block contiguous but aren't ingredients themselves.
+        result.extend(lines[k] for k in range(start, end + 1) if kinds[k] != "header")
+    return result or None
 
 
 def try_regex_fallback(soup: BeautifulSoup) -> Optional[list]:
