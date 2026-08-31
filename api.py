@@ -38,7 +38,16 @@ from pydantic import BaseModel
 import db
 import pantry
 from matching import match_recipes
-from recipe_manager import add_recipe, add_manual_recipe, add_photo_recipe, edit_recipe, DuplicateRecipeError
+from recipe_manager import (
+    add_recipe,
+    add_manual_recipe,
+    add_photo_recipe,
+    edit_recipe,
+    preview_recipe,
+    preview_photo_recipe,
+    save_recipe_result,
+    DuplicateRecipeError,
+)
 
 app = FastAPI(title="recipe-matcher API")
 
@@ -175,6 +184,56 @@ def edit_recipe_endpoint(payload: RecipeEditIn):
         )
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.post("/recipes/preview")
+def preview_recipe_endpoint(payload: RecipeUrlIn):
+    try:
+        return preview_recipe(payload.url)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Could not read that recipe: {type(exc).__name__}: {exc}"
+        )
+
+
+@app.post("/recipes/photo/preview")
+async def preview_photo_recipe_endpoint(
+    file: UploadFile = File(...),
+    title: Optional[str] = Form(None),
+):
+    image_bytes = await file.read()
+    try:
+        return preview_photo_recipe(image_bytes, title_override=title)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Could not read that image: {type(exc).__name__}: {exc}"
+        )
+
+
+class RecipeConfirmIn(BaseModel):
+    url: str
+    title: str
+    ingredients: List[str]
+    source: Optional[str] = None
+    method: Optional[str] = None
+    force: bool = False
+
+
+@app.post("/recipes/confirm")
+def confirm_recipe_endpoint(payload: RecipeConfirmIn):
+    if not payload.ingredients:
+        raise HTTPException(status_code=422, detail="At least one ingredient is required")
+    try:
+        return save_recipe_result(
+            payload.url,
+            payload.title,
+            payload.ingredients,
+            source=payload.source,
+            method=payload.method,
+            force=payload.force,
+        )
+    except DuplicateRecipeError as exc:
+        raise _duplicate_response(exc)
 
 
 @app.get("/match")

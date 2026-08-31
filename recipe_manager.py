@@ -182,6 +182,63 @@ def edit_recipe(url: str, title: str = None, ingredients: list = None, source: s
     return entry
 
 
+def preview_recipe(url: str) -> dict:
+    """Extract a recipe's ingredients WITHOUT saving — lets the caller
+    (the frontend's preview step) show it for review/editing first."""
+    return extract_ingredients(url)
+
+
+def preview_photo_recipe(image, title_override: str = None) -> dict:
+    """Same idea as preview_recipe, but from a photo. Since there's no
+    real URL for a photo-based recipe, a placeholder id is generated
+    now and carried through to save_recipe_result() once confirmed —
+    the frontend just passes it back unchanged, no need to invent one
+    client-side."""
+    from extract_ingredients import extract_ingredients_from_image
+
+    result = extract_ingredients_from_image(image)
+    if title_override:
+        result["title"] = title_override
+    result["url"] = f"manual:{uuid.uuid4()}"
+    return result
+
+
+def save_recipe_result(
+    url: str,
+    title: str,
+    ingredients: list,
+    source: str = None,
+    method: str = None,
+    force: bool = False,
+) -> dict:
+    """Persist a recipe from an already-extracted (and possibly
+    user-edited) preview result. `url` is the real URL for link-based
+    recipes, or the manual:<uuid> placeholder preview_photo_recipe
+    generated for photo-based ones."""
+    if not force:
+        duplicate = find_duplicate_recipe(title)
+        # Only a real conflict if it's a DIFFERENT recipe under the same
+        # title — re-confirming the same url (e.g. after editing the
+        # preview) isn't a duplicate, it's just saving that recipe.
+        if duplicate and duplicate.get("url") != url:
+            raise DuplicateRecipeError(duplicate)
+
+    existing = db.get_recipe(url)
+    now = datetime.now(timezone.utc).isoformat()
+    entry = {
+        "url": url,
+        "title": title,
+        "method": method,
+        "status": "ok" if ingredients else "no_ingredients_found",
+        "ingredients": [i.strip() for i in ingredients if i.strip()],
+        "source": source,
+        "added_at": existing["added_at"] if existing else now,
+        "fetched_at": now,
+    }
+    db.save_recipe(entry)
+    return entry
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)

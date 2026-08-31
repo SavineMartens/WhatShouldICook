@@ -227,6 +227,24 @@
     gap: 0.6rem;
   }
 
+  #link-preview-area:not(:empty),
+  #photo-preview-area:not(:empty) {
+    background: var(--bg-raised);
+    border: 1px solid var(--bg-raised-2);
+    border-radius: var(--radius);
+    padding: 1rem;
+    margin-top: 0.6rem;
+  }
+
+  .preview-heading {
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--mustard);
+    margin: 0 0 0.6rem;
+    font-weight: 600;
+  }
+
   input:focus-visible, button:focus-visible, summary:focus-visible {
     outline: 2px solid var(--mustard);
     outline-offset: 2px;
@@ -394,6 +412,7 @@
       <input type="url" id="recipe-input" placeholder="Paste a recipe link" autocomplete="off" required>
       <button type="submit" class="btn btn-primary" id="recipe-submit">Add</button>
     </form>
+    <div id="link-preview-area"></div>
     <details class="manual-entry">
       <summary>Add from photo/screenshot</summary>
       <form id="photo-recipe-form">
@@ -402,6 +421,7 @@
         <input type="text" id="photo-source-input" placeholder="Where's this from? e.g. Instagram screenshot" autocomplete="off">
         <button type="submit" class="btn btn-primary" id="photo-submit">Add</button>
       </form>
+      <div id="photo-preview-area"></div>
     </details>
     <details class="manual-entry">
       <summary>Add manually instead</summary>
@@ -683,6 +703,93 @@
     });
   }
 
+  function renderRecipePreview(containerEl, preview, { showSource = false, defaultSource = null } = {}) {
+    containerEl.innerHTML = '';
+
+    const heading = document.createElement('p');
+    heading.className = 'preview-heading';
+    heading.textContent = 'Review before saving';
+    containerEl.appendChild(heading);
+
+    const titleInput = document.createElement('input');
+    titleInput.type = 'text';
+    titleInput.value = preview.title || '';
+    titleInput.placeholder = 'Recipe name';
+    containerEl.appendChild(titleInput);
+
+    const ingredientsTextarea = document.createElement('textarea');
+    ingredientsTextarea.rows = 8;
+    ingredientsTextarea.value = (preview.ingredients || []).join('\n');
+    ingredientsTextarea.placeholder = 'One ingredient per line';
+    ingredientsTextarea.style.marginTop = '0.6rem';
+    containerEl.appendChild(ingredientsTextarea);
+
+    let sourceInput = null;
+    if (showSource) {
+      sourceInput = document.createElement('input');
+      sourceInput.type = 'text';
+      sourceInput.value = defaultSource || '';
+      sourceInput.placeholder = 'Source (optional)';
+      sourceInput.style.marginTop = '0.6rem';
+      containerEl.appendChild(sourceInput);
+    }
+
+    const btnRow = document.createElement('div');
+    btnRow.className = 'row';
+    btnRow.style.marginTop = '0.6rem';
+
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.className = 'btn btn-primary';
+    saveBtn.textContent = 'Save recipe';
+
+    const discardBtn = document.createElement('button');
+    discardBtn.type = 'button';
+    discardBtn.className = 'btn-ghost';
+    discardBtn.textContent = 'Discard';
+
+    btnRow.appendChild(saveBtn);
+    btnRow.appendChild(discardBtn);
+    containerEl.appendChild(btnRow);
+
+    discardBtn.addEventListener('click', () => {
+      containerEl.innerHTML = '';
+    });
+
+    saveBtn.addEventListener('click', async () => {
+      const title = titleInput.value.trim();
+      const ingredients = ingredientsTextarea.value
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const source = sourceInput ? (sourceInput.value.trim() || null) : null;
+      if (!title || ingredients.length === 0) return;
+
+      const payload = { url: preview.url, title, ingredients, source, method: preview.method };
+
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Saving…';
+      try {
+        try {
+          await api('/recipes/confirm', { method: 'POST', body: JSON.stringify(payload) });
+        } catch (err) {
+          if (err.status !== 409) return; // generic error already shown by api()
+          if (!confirm(`${err.message}\n\nAdd it anyway as a separate copy?`)) return;
+          await api('/recipes/confirm', {
+            method: 'POST',
+            body: JSON.stringify({ ...payload, force: true }),
+          });
+        }
+        containerEl.innerHTML = '';
+        await renderRecipes();
+        await renderMatches();
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Save recipe';
+      }
+    });
+  }
+
   async function renderRecipes() {
     const { recipes } = await api('/recipes');
     const container = document.getElementById('recipes');
@@ -706,10 +813,9 @@
     button.disabled = true;
     button.textContent = 'Reading…';
     try {
-      await api('/recipes', { method: 'POST', body: JSON.stringify({ url }) });
+      const preview = await api('/recipes/preview', { method: 'POST', body: JSON.stringify({ url }) });
       input.value = '';
-      await renderRecipes();
-      await renderMatches();
+      renderRecipePreview(document.getElementById('link-preview-area'), preview);
     } finally {
       button.disabled = false;
       button.textContent = 'Add';
@@ -762,30 +868,22 @@
     const file = fileInput.files[0];
     if (!file) return;
 
-    function buildFormData(force) {
-      const fd = new FormData();
-      fd.append('file', file);
-      if (titleInput.value.trim()) fd.append('title', titleInput.value.trim());
-      if (sourceInput.value.trim()) fd.append('source', sourceInput.value.trim());
-      if (force) fd.append('force', 'true');
-      return fd;
-    }
+    const formData = new FormData();
+    formData.append('file', file);
+    if (titleInput.value.trim()) formData.append('title', titleInput.value.trim());
+    const sourceValue = sourceInput.value.trim() || null;
 
     button.disabled = true;
     button.textContent = 'Reading photo…';
     try {
-      try {
-        await api('/recipes/photo', { method: 'POST', body: buildFormData(false) });
-      } catch (err) {
-        if (err.status !== 409) return; // generic error already shown by api()
-        if (!confirm(`${err.message}\n\nAdd it anyway as a separate copy?`)) return;
-        await api('/recipes/photo', { method: 'POST', body: buildFormData(true) });
-      }
+      const preview = await api('/recipes/photo/preview', { method: 'POST', body: formData });
       fileInput.value = '';
       titleInput.value = '';
       sourceInput.value = '';
-      await renderRecipes();
-      await renderMatches();
+      renderRecipePreview(document.getElementById('photo-preview-area'), preview, {
+        showSource: true,
+        defaultSource: sourceValue,
+      });
     } finally {
       button.disabled = false;
       button.textContent = 'Add';
