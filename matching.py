@@ -42,10 +42,49 @@ DERIVATIVE_WORDS = {
 }
 
 
+# Groups of regional/dialect names for the same ingredient — all
+# variants in a group get rewritten to the first entry (the canonical
+# form) before matching, so "aubergine" in a recipe matches "eggplant"
+# in your pantry (or the reverse) regardless of which name either side
+# uses. Deliberately conservative: left out anything genuinely
+# ambiguous, like "paprika" (which usually means the dried spice, not
+# the fresh vegetable, in English-language recipes) — a false synonym
+# is worse than a missed one.
+SYNONYM_GROUPS = [
+    ["eggplant", "eggplants", "aubergine", "aubergines"],
+    ["chickpea", "chickpeas", "garbanzo bean", "garbanzo beans", "garbanzos"],
+    ["arugula", "rocket"],
+    ["zucchini", "zucchinis", "courgette", "courgettes"],
+    ["bell pepper", "bell peppers", "capsicum", "capsicums"],
+]
+
+# Longer phrases first, so a multi-word variant ("garbanzo beans")
+# gets replaced before a shorter one that might be its substring.
+_SYNONYM_REPLACEMENTS = sorted(
+    (
+        (variant, group[0])
+        for group in SYNONYM_GROUPS
+        for variant in group[1:]
+    ),
+    key=lambda pair: -len(pair[0]),
+)
+_SYNONYM_RE_PAIRS = [
+    (re.compile(rf"\b{re.escape(variant)}\b"), canonical)
+    for variant, canonical in _SYNONYM_REPLACEMENTS
+]
+
+
+def apply_synonyms(text: str) -> str:
+    for pattern, canonical in _SYNONYM_RE_PAIRS:
+        text = pattern.sub(canonical, text)
+    return text
+
+
 def normalize(text: str) -> str:
     text = text.lower()
     text = _NON_ALNUM_RE.sub(" ", text)
     text = _WHITESPACE_RE.sub(" ", text).strip()
+    text = apply_synonyms(text)
     return text
 
 
