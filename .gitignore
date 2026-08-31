@@ -1,5 +1,6 @@
 # Secrets — never commit your actual .env, only .env.example
 .env
+CookEnv
 
 # Personal / generated data (Pinterest auth tokens, recipe cache).
 # Keep the folder itself in git via .gitkeep, but ignore everything in it.

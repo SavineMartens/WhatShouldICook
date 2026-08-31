@@ -26,7 +26,7 @@ recipes you can actually make right now.
 ## Project layout
 
 ```
-recipe-matcher/
+WhatShouldICook/
 ├── extract_ingredients.py   # scraping + OCR + ingredient parsing
 ├── matching.py               # pantry <-> recipe ingredient matching
 ├── db.py                     # Supabase (Postgres) storage
