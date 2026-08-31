@@ -397,6 +397,49 @@ def try_extract_title(soup: BeautifulSoup) -> Optional[str]:
     return None
 
 
+def extract_ingredients_from_image(image) -> dict:
+    """OCR an image (screenshot, or later a book photo) and run the
+    extracted text through the same heading/regex/unit-density fallback
+    functions used for Instagram captions. `image` can be a file path,
+    raw bytes, or a PIL Image — whatever's convenient for the caller."""
+    import io
+    import html as html_module
+
+    import pytesseract
+    from PIL import Image as PILImage
+
+    if isinstance(image, (bytes, bytearray)):
+        pil_image = PILImage.open(io.BytesIO(image))
+    elif isinstance(image, PILImage.Image):
+        pil_image = image
+    else:
+        pil_image = PILImage.open(image)  # assume a path
+
+    text = pytesseract.image_to_string(pil_image)
+
+    escaped = html_module.escape(text)
+    soup = BeautifulSoup(f"<html><body><pre>{escaped}</pre></body></html>", "html.parser")
+
+    title = None
+    stripped = text.strip()
+    if stripped:
+        title = stripped.splitlines()[0].strip()[:80]
+
+    ingredients = try_heading_list(soup)
+    if ingredients:
+        return {"title": title, "method": "ocr-heading-list", "ingredients": ingredients}
+
+    ingredients = try_regex_fallback(soup)
+    if ingredients:
+        return {"title": title, "method": "ocr-regex-fallback", "ingredients": ingredients}
+
+    ingredients = try_unit_density_fallback(soup)
+    if ingredients:
+        return {"title": title, "method": "ocr-unit-density-fallback", "ingredients": ingredients}
+
+    return {"title": title, "method": "ocr-none", "ingredients": []}
+
+
 def extract_ingredients(url: str) -> dict:
     soup = fetch_soup(url)
     title = try_extract_title(soup)
