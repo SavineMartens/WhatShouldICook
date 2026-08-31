@@ -259,6 +259,27 @@
     max-height: 60vh;
   }
 
+  #photo-ready-area {
+    align-items: center;
+    gap: 0.75rem;
+    margin-top: 0.6rem;
+    padding: 0.6rem;
+    background: var(--bg-raised-2);
+    border-radius: var(--radius);
+  }
+  .photo-ready-thumb {
+    width: 48px;
+    height: 48px;
+    object-fit: cover;
+    border-radius: 6px;
+    flex-shrink: 0;
+  }
+  .photo-ready-label {
+    flex: 1;
+    font-size: 0.85rem;
+    color: var(--sage);
+  }
+
   input:focus-visible, button:focus-visible, summary:focus-visible {
     outline: 2px solid var(--mustard);
     outline-offset: 2px;
@@ -443,6 +464,7 @@
             <button type="button" class="btn-ghost" id="crop-skip-btn">Use full photo</button>
           </div>
         </div>
+        <div id="photo-ready-area" style="display: none;"></div>
         <input type="text" id="photo-title-input" placeholder="Recipe name (recommended — auto-detection is unreliable)" autocomplete="off">
         <input type="text" id="photo-source-input" placeholder="Where's this from? e.g. Instagram screenshot" autocomplete="off">
         <button type="submit" class="btn btn-primary" id="photo-submit">Add</button>
@@ -909,6 +931,9 @@
     pendingCroppedBlob = null;
     selectedPhotoFile = file || null;
     const cropArea = document.getElementById('crop-area');
+    const readyArea = document.getElementById('photo-ready-area');
+    readyArea.style.display = 'none';
+    readyArea.innerHTML = '';
 
     if (photoCropper) {
       photoCropper.destroy();
@@ -946,17 +971,64 @@
     handlePhotoSelected(e.target.files[0]);
   });
 
+  function showPhotoReady(thumbnailSrc) {
+    if (photoCropper) {
+      photoCropper.destroy();
+      photoCropper = null;
+    }
+    document.getElementById('crop-area').style.display = 'none';
+
+    const readyArea = document.getElementById('photo-ready-area');
+    readyArea.innerHTML = '';
+    readyArea.style.display = 'flex';
+
+    const thumb = document.createElement('img');
+    thumb.src = thumbnailSrc;
+    thumb.className = 'photo-ready-thumb';
+    thumb.alt = 'Selected photo';
+
+    const label = document.createElement('span');
+    label.className = 'photo-ready-label';
+    label.textContent = 'Photo ready — fill in details below and tap Add';
+
+    const changeBtn = document.createElement('button');
+    changeBtn.type = 'button';
+    changeBtn.className = 'btn-ghost';
+    changeBtn.textContent = 'Change photo';
+    changeBtn.addEventListener('click', resetPhotoSelection);
+
+    readyArea.appendChild(thumb);
+    readyArea.appendChild(label);
+    readyArea.appendChild(changeBtn);
+  }
+
+  function resetPhotoSelection() {
+    pendingCroppedBlob = null;
+    selectedPhotoFile = null;
+    document.getElementById('photo-input').value = '';
+    document.getElementById('photo-camera-input').value = '';
+    document.getElementById('crop-area').style.display = 'none';
+    const readyArea = document.getElementById('photo-ready-area');
+    readyArea.style.display = 'none';
+    readyArea.innerHTML = '';
+    if (photoCropper) {
+      photoCropper.destroy();
+      photoCropper = null;
+    }
+  }
+
   document.getElementById('crop-confirm-btn').addEventListener('click', () => {
     if (!photoCropper) return;
-    photoCropper.getCroppedCanvas().toBlob((blob) => {
+    const canvas = photoCropper.getCroppedCanvas();
+    canvas.toBlob((blob) => {
       pendingCroppedBlob = blob;
-      document.getElementById('crop-area').style.display = 'none';
+      showPhotoReady(canvas.toDataURL('image/jpeg', 0.7));
     }, 'image/jpeg', 0.92);
   });
 
   document.getElementById('crop-skip-btn').addEventListener('click', () => {
     pendingCroppedBlob = null; // fall back to the original, uncropped file
-    document.getElementById('crop-area').style.display = 'none';
+    showPhotoReady(document.getElementById('crop-image').src);
   });
 
   document.getElementById('photo-recipe-form').addEventListener('submit', async (e) => {
@@ -979,17 +1051,9 @@
     button.textContent = 'Reading photo…';
     try {
       const preview = await api('/recipes/photo/preview', { method: 'POST', body: formData });
-      document.getElementById('photo-input').value = '';
-      document.getElementById('photo-camera-input').value = '';
-      selectedPhotoFile = null;
+      resetPhotoSelection();
       titleInput.value = '';
       sourceInput.value = '';
-      pendingCroppedBlob = null;
-      document.getElementById('crop-area').style.display = 'none';
-      if (photoCropper) {
-        photoCropper.destroy();
-        photoCropper = null;
-      }
       renderRecipePreview(document.getElementById('photo-preview-area'), preview, {
         showSource: true,
         defaultSource: sourceValue,
