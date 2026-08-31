@@ -478,6 +478,33 @@ def preprocess_for_ocr(pil_image):
     return image
 
 
+# Parenthetical unit conversions to non-metric units (oz, cup/cups,
+# inches) are redundant once a metric measurement is already given
+# outside the parens — and they're also the single biggest source of
+# OCR garbling we've seen ("10%0z" from a misread "10½oz"). Rather than
+# trying to perfectly OCR these, just discard them outright. Other
+# parentheticals (optional notes, prep instructions like "(crushed)")
+# are left alone — only ones that look like a unit conversion get cut.
+_PAREN_GROUP_RE = re.compile(r"\s*\([^)]*\)")
+_IMPERIAL_UNIT_IN_PAREN_RE = re.compile(
+    r"\b[o0]z\b|\bcups?\b|\d[\s-]*in(?:ch(?:es)?)?\b|\d[o0][z2]\b",
+    re.IGNORECASE,
+)
+
+
+def strip_redundant_unit_parens(line: str) -> str:
+    def _maybe_strip(match):
+        return "" if _IMPERIAL_UNIT_IN_PAREN_RE.search(match.group(0)) else match.group(0)
+
+    cleaned = _PAREN_GROUP_RE.sub(_maybe_strip, line)
+    return re.sub(r"\s{2,}", " ", cleaned).strip(" ,")
+
+
+def clean_ingredients_list(ingredients: list) -> list:
+    cleaned = [strip_redundant_unit_parens(i) for i in ingredients]
+    return [i for i in cleaned if i]
+
+
 def extract_ingredients_from_image(image) -> dict:
     """OCR an image (screenshot or a book photo) and run the extracted
     text through the same heading/regex/unit-density fallback functions
@@ -509,14 +536,17 @@ def extract_ingredients_from_image(image) -> dict:
 
     ingredients = try_heading_list(soup)
     if ingredients:
+        ingredients = clean_ingredients_list(ingredients)
         return {"title": title, "method": "photo-heading-list", "ingredients": ingredients}
 
     ingredients = try_regex_fallback(soup)
     if ingredients:
+        ingredients = clean_ingredients_list(ingredients)
         return {"title": title, "method": "photo-regex-fallback", "ingredients": ingredients}
 
     ingredients = try_unit_density_fallback(soup)
     if ingredients:
+        ingredients = clean_ingredients_list(ingredients)
         return {"title": title, "method": "photo-unit-density-fallback", "ingredients": ingredients}
 
     return {"title": title, "method": "photo-none", "ingredients": []}
@@ -528,18 +558,22 @@ def extract_ingredients(url: str) -> dict:
 
     ingredients = try_json_ld(soup)
     if ingredients:
+        ingredients = clean_ingredients_list(ingredients)
         return {"url": url, "title": title, "method": "json-ld", "ingredients": ingredients}
 
     ingredients = try_heading_list(soup)
     if ingredients:
+        ingredients = clean_ingredients_list(ingredients)
         return {"url": url, "title": title, "method": "heading-list", "ingredients": ingredients}
 
     ingredients = try_regex_fallback(soup)
     if ingredients:
+        ingredients = clean_ingredients_list(ingredients)
         return {"url": url, "title": title, "method": "regex-fallback", "ingredients": ingredients}
 
     ingredients = try_unit_density_fallback(soup)
     if ingredients:
+        ingredients = clean_ingredients_list(ingredients)
         return {
             "url": url,
             "title": title,
