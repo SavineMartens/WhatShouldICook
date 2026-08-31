@@ -430,7 +430,12 @@
     <details class="manual-entry">
       <summary>Add from photo/screenshot</summary>
       <form id="photo-recipe-form">
-        <input type="file" id="photo-input" accept="image/*" required>
+        <div class="row">
+          <button type="button" class="btn btn-primary" id="choose-gallery-btn">Choose from gallery</button>
+          <button type="button" class="btn btn-primary" id="take-photo-btn">Take a photo</button>
+        </div>
+        <input type="file" id="photo-input" accept="image/*" style="display: none;">
+        <input type="file" id="photo-camera-input" accept="image/*" capture="environment" style="display: none;">
         <div id="crop-area" style="display: none;">
           <img id="crop-image" alt="Selected photo, ready to crop">
           <div class="row" style="margin-top: 0.6rem;">
@@ -891,10 +896,18 @@
 
   let photoCropper = null;
   let pendingCroppedBlob = null; // set only if the user confirms a crop
+  let selectedPhotoFile = null; // whichever of the two inputs got used
 
-  document.getElementById('photo-input').addEventListener('change', (e) => {
-    const file = e.target.files[0];
+  document.getElementById('choose-gallery-btn').addEventListener('click', () => {
+    document.getElementById('photo-input').click();
+  });
+  document.getElementById('take-photo-btn').addEventListener('click', () => {
+    document.getElementById('photo-camera-input').click();
+  });
+
+  function handlePhotoSelected(file) {
     pendingCroppedBlob = null;
+    selectedPhotoFile = file || null;
     const cropArea = document.getElementById('crop-area');
 
     if (photoCropper) {
@@ -909,15 +922,28 @@
     const reader = new FileReader();
     reader.onload = (evt) => {
       const cropImage = document.getElementById('crop-image');
-      cropImage.src = evt.target.result;
       cropArea.style.display = 'block';
-      photoCropper = new Cropper(cropImage, {
-        viewMode: 1,
-        autoCropArea: 1,
-        background: false,
-      });
+      // Wait for the image to actually finish loading/decoding before
+      // handing it to Cropper.js — a full-resolution phone photo can
+      // take a moment, and initializing too early makes Cropper.js
+      // silently fail to render anything (no error, just nothing shown).
+      cropImage.onload = () => {
+        photoCropper = new Cropper(cropImage, {
+          viewMode: 1,
+          autoCropArea: 1,
+          background: false,
+        });
+      };
+      cropImage.src = evt.target.result;
     };
     reader.readAsDataURL(file);
+  }
+
+  document.getElementById('photo-input').addEventListener('change', (e) => {
+    handlePhotoSelected(e.target.files[0]);
+  });
+  document.getElementById('photo-camera-input').addEventListener('change', (e) => {
+    handlePhotoSelected(e.target.files[0]);
   });
 
   document.getElementById('crop-confirm-btn').addEventListener('click', () => {
@@ -935,14 +961,13 @@
 
   document.getElementById('photo-recipe-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const fileInput = document.getElementById('photo-input');
     const titleInput = document.getElementById('photo-title-input');
     const sourceInput = document.getElementById('photo-source-input');
     const button = document.getElementById('photo-submit');
 
-    // Use the cropped version if one was confirmed, otherwise the
-    // original file straight from the picker.
-    const file = pendingCroppedBlob || fileInput.files[0];
+    // Use the cropped version if one was confirmed, otherwise whichever
+    // original file was selected (gallery or camera).
+    const file = pendingCroppedBlob || selectedPhotoFile;
     if (!file) return;
 
     const formData = new FormData();
@@ -954,7 +979,9 @@
     button.textContent = 'Reading photo…';
     try {
       const preview = await api('/recipes/photo/preview', { method: 'POST', body: formData });
-      fileInput.value = '';
+      document.getElementById('photo-input').value = '';
+      document.getElementById('photo-camera-input').value = '';
+      selectedPhotoFile = null;
       titleInput.value = '';
       sourceInput.value = '';
       pendingCroppedBlob = null;
