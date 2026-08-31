@@ -38,7 +38,7 @@ from pydantic import BaseModel
 import db
 import pantry
 from matching import match_recipes
-from recipe_manager import add_recipe, add_manual_recipe, add_photo_recipe, DuplicateRecipeError
+from recipe_manager import add_recipe, add_manual_recipe, add_photo_recipe, edit_recipe, DuplicateRecipeError
 
 app = FastAPI(title="recipe-matcher API")
 
@@ -158,6 +158,23 @@ def delete_recipe_endpoint(payload: RecipeUrlIn):
     if not removed:
         raise HTTPException(status_code=404, detail=f"'{payload.url}' not found")
     return {"removed": payload.url}
+
+
+class RecipeEditIn(BaseModel):
+    url: str
+    title: Optional[str] = None
+    ingredients: Optional[List[str]] = None
+    source: Optional[str] = None
+
+
+@app.put("/recipes")
+def edit_recipe_endpoint(payload: RecipeEditIn):
+    try:
+        return edit_recipe(
+            payload.url, title=payload.title, ingredients=payload.ingredients, source=payload.source
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
 
 
 @app.get("/match")

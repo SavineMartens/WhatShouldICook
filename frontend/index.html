@@ -221,6 +221,12 @@
     padding: 0 1rem 1rem;
   }
 
+  .edit-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+  }
+
   input:focus-visible, button:focus-visible, summary:focus-visible {
     outline: 2px solid var(--mustard);
     outline-offset: 2px;
@@ -389,21 +395,21 @@
       <button type="submit" class="btn btn-primary" id="recipe-submit">Add</button>
     </form>
     <details class="manual-entry">
-      <summary>Add manually instead</summary>
-      <form id="manual-recipe-form">
-        <input type="text" id="manual-title-input" placeholder="Recipe name" autocomplete="off" required>
-        <textarea id="manual-ingredients-input" placeholder="One ingredient per line" rows="5" required></textarea>
-        <input type="text" id="manual-source-input" placeholder="Book, page, or website (optional)" autocomplete="off">
-        <button type="submit" class="btn btn-primary">Add</button>
-      </form>
-    </details>
-    <details class="manual-entry">
       <summary>Add from photo/screenshot</summary>
       <form id="photo-recipe-form">
         <input type="file" id="photo-input" accept="image/*" required>
         <input type="text" id="photo-title-input" placeholder="Recipe name (recommended — auto-detection is unreliable)" autocomplete="off">
         <input type="text" id="photo-source-input" placeholder="Where's this from? e.g. Instagram screenshot" autocomplete="off">
         <button type="submit" class="btn btn-primary" id="photo-submit">Add</button>
+      </form>
+    </details>
+    <details class="manual-entry">
+      <summary>Add manually instead</summary>
+      <form id="manual-recipe-form">
+        <input type="text" id="manual-title-input" placeholder="Recipe name" autocomplete="off" required>
+        <textarea id="manual-ingredients-input" placeholder="One ingredient per line" rows="5" required></textarea>
+        <input type="text" id="manual-source-input" placeholder="Book, page, or website (optional)" autocomplete="off">
+        <button type="submit" class="btn btn-primary">Add</button>
       </form>
     </details>
   </section>
@@ -577,6 +583,17 @@
     }
 
     if (showRemove) {
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'btn-ghost';
+      editBtn.style.marginLeft = '1rem';
+      editBtn.textContent = 'Edit';
+      editBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        showEditForm(details, entry);
+      });
+      body.appendChild(editBtn);
+
       const removeBtn = document.createElement('button');
       removeBtn.type = 'button';
       removeBtn.className = 'btn-ghost';
@@ -593,6 +610,77 @@
     }
 
     return details;
+  }
+
+  function showEditForm(detailsEl, entry) {
+    const body = detailsEl.querySelector('.card-body');
+    body.innerHTML = '';
+
+    const form = document.createElement('div');
+    form.className = 'edit-form';
+
+    const titleInput = document.createElement('input');
+    titleInput.type = 'text';
+    titleInput.value = entry.title || '';
+    titleInput.placeholder = 'Recipe name';
+
+    const ingredientsTextarea = document.createElement('textarea');
+    ingredientsTextarea.rows = 6;
+    ingredientsTextarea.value = (entry.ingredients || []).join('\n');
+    ingredientsTextarea.placeholder = 'One ingredient per line';
+
+    const sourceInput = document.createElement('input');
+    sourceInput.type = 'text';
+    sourceInput.value = entry.source || '';
+    sourceInput.placeholder = 'Source (optional)';
+
+    const btnRow = document.createElement('div');
+    btnRow.className = 'row';
+
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.className = 'btn btn-primary';
+    saveBtn.textContent = 'Save';
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'btn-ghost';
+    cancelBtn.textContent = 'Cancel';
+
+    btnRow.appendChild(saveBtn);
+    btnRow.appendChild(cancelBtn);
+    form.appendChild(titleInput);
+    form.appendChild(ingredientsTextarea);
+    form.appendChild(sourceInput);
+    form.appendChild(btnRow);
+    body.appendChild(form);
+
+    saveBtn.addEventListener('click', async () => {
+      const title = titleInput.value.trim();
+      const ingredients = ingredientsTextarea.value
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const source = sourceInput.value.trim() || null;
+
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Saving…';
+      try {
+        await api('/recipes', {
+          method: 'PUT',
+          body: JSON.stringify({ url: entry.url, title, ingredients, source }),
+        });
+        await renderRecipes();
+        await renderMatches();
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Save';
+      }
+    });
+
+    cancelBtn.addEventListener('click', async () => {
+      await renderRecipes(); // discard edits, just re-render the original
+    });
   }
 
   async function renderRecipes() {

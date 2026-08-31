@@ -12,6 +12,8 @@ USAGE:
     python recipe_manager.py add-manual --title "..." -i "2 cups flour" -i "1 egg" --source "Grandma's cookbook, p.42"
     python recipe_manager.py add-photo path\to\screenshot.png --source "Instagram screenshot"
     python recipe_manager.py export                 # local JSON snapshot of everything, at data/recipes_export.json
+    python recipe_manager.py edit <url> --title "New name"
+    python recipe_manager.py edit <url> -i "2 cups flour" -i "1 egg"   # replaces ALL ingredients
     python recipe_manager.py list
     python recipe_manager.py show <url>
     python recipe_manager.py remove <url>
@@ -155,6 +157,31 @@ def add_photo_recipe(
     return entry
 
 
+def edit_recipe(url: str, title: str = None, ingredients: list = None, source: str = None) -> dict:
+    """Update an existing recipe's title/ingredients/source. Any
+    argument left as None keeps its current value — this is a partial
+    edit, not a full replace. Works for any recipe (scraped, manual, or
+    photo) since it's just db.save_recipe() again on the same url."""
+    existing = db.get_recipe(url)
+    if existing is None:
+        raise ValueError(f"No recipe found for {url}")
+
+    entry = dict(existing)
+    if title is not None:
+        entry["title"] = title
+    if ingredients is not None:
+        entry["ingredients"] = [i.strip() for i in ingredients if i.strip()]
+        entry.pop("error", None)  # fixing ingredients clears any prior error state
+    if source is not None:
+        entry["source"] = source
+
+    entry["status"] = "ok" if entry.get("ingredients") else "no_ingredients_found"
+    entry["fetched_at"] = datetime.now(timezone.utc).isoformat()
+
+    db.save_recipe(entry)
+    return entry
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
@@ -181,6 +208,15 @@ if __name__ == "__main__":
     add_photo_p.add_argument(
         "--force", action="store_true", help="Add even if a recipe with this title already exists"
     )
+
+    edit_p = sub.add_parser("edit", help="Edit an existing recipe's title, ingredients, or source")
+    edit_p.add_argument("url")
+    edit_p.add_argument("--title", default=None, help="New title (leave out to keep current)")
+    edit_p.add_argument(
+        "--ingredient", "-i", action="append", default=None,
+        help="Replace ALL ingredients; repeat -i for each one (leave out to keep current)",
+    )
+    edit_p.add_argument("--source", default=None, help="New source (leave out to keep current)")
 
     export_p = sub.add_parser("export", help="Save a local JSON snapshot of everything in the database")
     export_p.add_argument(
@@ -257,6 +293,14 @@ if __name__ == "__main__":
             f"Added: {entry['title']} — {len(entry['ingredients'])} ingredients "
             f"({entry['method']}, status={entry['status']})"
         )
+
+    elif args.command == "edit":
+        try:
+            entry = edit_recipe(args.url, title=args.title, ingredients=args.ingredient, source=args.source)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            sys.exit(1)
+        print(f"Updated: {entry['title']} ({len(entry['ingredients'])} ingredients)")
 
     elif args.command == "export":
         import os
