@@ -409,7 +409,7 @@
   <section>
     <h2>Add a recipe</h2>
     <form id="recipe-form" class="row">
-      <input type="url" id="recipe-input" placeholder="Paste a recipe link" autocomplete="off" required>
+      <input type="text" id="recipe-input" placeholder="Paste a recipe link" autocomplete="off" required>
       <button type="submit" class="btn btn-primary" id="recipe-submit">Add</button>
     </form>
     <div id="link-preview-area"></div>
@@ -807,8 +807,11 @@
     e.preventDefault();
     const input = document.getElementById('recipe-input');
     const button = document.getElementById('recipe-submit');
-    const url = input.value.trim();
+    let url = input.value.trim();
     if (!url) return;
+    if (!/^https?:\/\//i.test(url)) {
+      url = 'https://' + url;
+    }
 
     button.disabled = true;
     button.textContent = 'Reading…';
