@@ -427,17 +427,17 @@ def extract_ingredients_from_image(image) -> dict:
 
     ingredients = try_heading_list(soup)
     if ingredients:
-        return {"title": title, "method": "ocr-heading-list", "ingredients": ingredients}
+        return {"title": title, "method": "photo-heading-list", "ingredients": ingredients}
 
     ingredients = try_regex_fallback(soup)
     if ingredients:
-        return {"title": title, "method": "ocr-regex-fallback", "ingredients": ingredients}
+        return {"title": title, "method": "photo-regex-fallback", "ingredients": ingredients}
 
     ingredients = try_unit_density_fallback(soup)
     if ingredients:
-        return {"title": title, "method": "ocr-unit-density-fallback", "ingredients": ingredients}
+        return {"title": title, "method": "photo-unit-density-fallback", "ingredients": ingredients}
 
-    return {"title": title, "method": "ocr-none", "ingredients": []}
+    return {"title": title, "method": "photo-none", "ingredients": []}
 
 
 def extract_ingredients(url: str) -> dict:

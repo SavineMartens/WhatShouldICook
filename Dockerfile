@@ -14,6 +14,13 @@ FROM mcr.microsoft.com/playwright/python:v1.61.0-noble
 
 WORKDIR /app
 
+# Tesseract for OCR (photo/screenshot ingredient extraction). This is a
+# normal apt-get, unlike the earlier attempt with Playwright's
+# --with-deps — Docker builds run as root by default, so there's no
+# repeat of the Render-buildpack sudo/permission failure here.
+RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY requirements-docker.txt .
 RUN pip install --no-cache-dir -r requirements-docker.txt
 

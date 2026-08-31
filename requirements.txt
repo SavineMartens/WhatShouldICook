@@ -8,3 +8,4 @@ uvicorn[standard]
 aiofiles
 pytesseract
 Pillow
+python-multipart

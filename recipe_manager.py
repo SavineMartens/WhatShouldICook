@@ -71,11 +71,39 @@ def add_recipe(url: str, force: bool = False) -> None:
     db.save_recipe(entry)
 
 
-def add_manual_recipe(title: str, ingredients: list, source: str = None) -> dict:
+class DuplicateRecipeError(Exception):
+    """Raised when a manual or photo recipe's title matches an existing
+    one (case-insensitive) and force wasn't set. Carries the existing
+    entry so callers can show what it collided with."""
+
+    def __init__(self, existing_entry: dict):
+        self.existing_entry = existing_entry
+        super().__init__(f"A recipe called '{existing_entry.get('title')}' already exists")
+
+
+def find_duplicate_recipe(title: str):
+    """Case-insensitive exact-title match against existing recipes.
+    Only meaningful for manual/photo entries — scraped recipes already
+    have a natural dedup key (the URL itself)."""
+    normalized = (title or "").strip().lower()
+    if not normalized:
+        return None
+    for entry in db.list_recipes().values():
+        if (entry.get("title") or "").strip().lower() == normalized:
+            return entry
+    return None
+
+
+def add_manual_recipe(title: str, ingredients: list, source: str = None, force: bool = False) -> dict:
     """Save a recipe you type in yourself — no URL, no scraping. Used for
     anything that isn't a link: a book, something copied by hand, or a
-    future OCR'd photo. Storage-wise this is identical to a scraped
-    recipe, just with a generated placeholder id instead of a real URL."""
+    photo. Storage-wise this is identical to a scraped recipe, just with
+    a generated placeholder id instead of a real URL."""
+    if not force:
+        duplicate = find_duplicate_recipe(title)
+        if duplicate:
+            raise DuplicateRecipeError(duplicate)
+
     manual_id = f"manual:{uuid.uuid4()}"
     now = datetime.now(timezone.utc).isoformat()
     entry = {
@@ -92,24 +120,34 @@ def add_manual_recipe(title: str, ingredients: list, source: str = None) -> dict
     return entry
 
 
-def add_photo_recipe(image_path: str, source: str = None, title_override: str = None) -> dict:
+def add_photo_recipe(
+    image, source: str = None, title_override: str = None, force: bool = False
+) -> dict:
     """Add a recipe from a photo (e.g. an Instagram screenshot) via OCR.
-    Reuses the same manual-style storage as add_manual_recipe — there's
-    no real URL here either, just a generated placeholder id — so the
-    frontend and matching logic need no changes to handle this."""
+    `image` can be a file path (CLI usage) or raw bytes (API usage) —
+    extract_ingredients_from_image handles either. Reuses the same
+    manual-style storage as add_manual_recipe — there's no real URL
+    here either, just a generated placeholder id — so the frontend and
+    matching logic need no changes to handle this."""
     from extract_ingredients import extract_ingredients_from_image
 
-    result = extract_ingredients_from_image(image_path)
+    result = extract_ingredients_from_image(image)
+    title = title_override or result.get("title") or "Recipe from photo"
+
+    if not force:
+        duplicate = find_duplicate_recipe(title)
+        if duplicate:
+            raise DuplicateRecipeError(duplicate)
+
     manual_id = f"manual:{uuid.uuid4()}"
     now = datetime.now(timezone.utc).isoformat()
-    title = title_override or result.get("title") or "Recipe from photo"
     entry = {
         "url": manual_id,
         "title": title,
         "method": result["method"],
         "status": "ok" if result["ingredients"] else "no_ingredients_found",
         "ingredients": result["ingredients"],
-        "source": source or "Photo (OCR)",
+        "source": source or "Photo",
         "added_at": now,
         "fetched_at": now,
     }
@@ -132,11 +170,17 @@ if __name__ == "__main__":
         help="Add one ingredient; repeat -i for each one",
     )
     add_manual_p.add_argument("--source", default=None, help="Book, page number, or website (optional)")
+    add_manual_p.add_argument(
+        "--force", action="store_true", help="Add even if a recipe with this title already exists"
+    )
 
-    add_photo_p = sub.add_parser("add-photo", help="Add a recipe from a photo via OCR (e.g. an Instagram screenshot)")
+    add_photo_p = sub.add_parser("add-photo", help="Add a recipe from a photo/screenshot")
     add_photo_p.add_argument("image_path", help="Path to the image file")
     add_photo_p.add_argument("--source", default=None, help="Where the photo is from (optional)")
     add_photo_p.add_argument("--title", default=None, help="Override the auto-detected title (optional)")
+    add_photo_p.add_argument(
+        "--force", action="store_true", help="Add even if a recipe with this title already exists"
+    )
 
     export_p = sub.add_parser("export", help="Save a local JSON snapshot of everything in the database")
     export_p.add_argument(
@@ -176,11 +220,39 @@ if __name__ == "__main__":
             add_recipe(url, force=args.force)
 
     elif args.command == "add-manual":
-        entry = add_manual_recipe(args.title, args.ingredient, args.source)
+        try:
+            entry = add_manual_recipe(args.title, args.ingredient, args.source, force=args.force)
+        except DuplicateRecipeError as exc:
+            existing = exc.existing_entry
+            answer = input(
+                f"A recipe called '{existing['title']}' already exists "
+                f"({len(existing.get('ingredients', []))} ingredients). "
+                f"Add this as a separate copy anyway? [y/N]: "
+            )
+            if answer.strip().lower() != "y":
+                print("Cancelled.")
+                sys.exit(0)
+            entry = add_manual_recipe(args.title, args.ingredient, args.source, force=True)
         print(f"Added: {entry['title']} ({len(entry['ingredients'])} ingredients)")
 
     elif args.command == "add-photo":
-        entry = add_photo_recipe(args.image_path, source=args.source, title_override=args.title)
+        try:
+            entry = add_photo_recipe(
+                args.image_path, source=args.source, title_override=args.title, force=args.force
+            )
+        except DuplicateRecipeError as exc:
+            existing = exc.existing_entry
+            answer = input(
+                f"A recipe called '{existing['title']}' already exists "
+                f"({len(existing.get('ingredients', []))} ingredients). "
+                f"Add this as a separate copy anyway? [y/N]: "
+            )
+            if answer.strip().lower() != "y":
+                print("Cancelled.")
+                sys.exit(0)
+            entry = add_photo_recipe(
+                args.image_path, source=args.source, title_override=args.title, force=True
+            )
         print(
             f"Added: {entry['title']} — {len(entry['ingredients'])} ingredients "
             f"({entry['method']}, status={entry['status']})"

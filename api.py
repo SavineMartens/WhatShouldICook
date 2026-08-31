@@ -30,7 +30,7 @@ if sys.platform.startswith("win"):
 
 from typing import List, Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, File, Form, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -38,7 +38,7 @@ from pydantic import BaseModel
 import db
 import pantry
 from matching import match_recipes
-from recipe_manager import add_recipe, add_manual_recipe
+from recipe_manager import add_recipe, add_manual_recipe, add_photo_recipe, DuplicateRecipeError
 
 app = FastAPI(title="recipe-matcher API")
 
@@ -66,6 +66,7 @@ class ManualRecipeIn(BaseModel):
     title: str
     ingredients: List[str]
     source: Optional[str] = None
+    force: bool = False
 
 
 @app.get("/health")
@@ -112,11 +113,43 @@ def add_recipe_endpoint(payload: RecipeUrlIn):
     return entry
 
 
+def _duplicate_response(exc: DuplicateRecipeError) -> HTTPException:
+    existing = exc.existing_entry
+    return HTTPException(
+        status_code=409,
+        detail=(
+            f"A recipe called \"{existing.get('title')}\" already exists "
+            f"({len(existing.get('ingredients', []))} ingredients)."
+        ),
+    )
+
+
 @app.post("/recipes/manual")
 def add_manual_recipe_endpoint(payload: ManualRecipeIn):
     if not payload.ingredients:
         raise HTTPException(status_code=422, detail="At least one ingredient is required")
-    return add_manual_recipe(payload.title, payload.ingredients, payload.source)
+    try:
+        return add_manual_recipe(payload.title, payload.ingredients, payload.source, force=payload.force)
+    except DuplicateRecipeError as exc:
+        raise _duplicate_response(exc)
+
+
+@app.post("/recipes/photo")
+async def add_photo_recipe_endpoint(
+    file: UploadFile = File(...),
+    title: Optional[str] = Form(None),
+    source: Optional[str] = Form(None),
+    force: bool = Form(False),
+):
+    image_bytes = await file.read()
+    try:
+        return add_photo_recipe(image_bytes, source=source, title_override=title, force=force)
+    except DuplicateRecipeError as exc:
+        raise _duplicate_response(exc)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Could not read that image: {type(exc).__name__}: {exc}"
+        )
 
 
 @app.delete("/recipes")

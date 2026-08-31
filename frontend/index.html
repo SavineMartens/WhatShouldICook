@@ -188,6 +188,25 @@
   }
   textarea::placeholder { color: var(--chalk-dim); }
 
+  input[type="file"] {
+    color: var(--chalk-dim);
+    font-family: var(--font-body);
+    font-size: 0.85rem;
+  }
+  input[type="file"]::file-selector-button {
+    background: var(--mustard);
+    color: #241C05;
+    border: none;
+    border-radius: var(--radius);
+    padding: 0.5rem 0.9rem;
+    font-family: var(--font-body);
+    font-weight: 600;
+    font-size: 0.85rem;
+    cursor: pointer;
+    margin-right: 0.75rem;
+  }
+  input[type="file"]::file-selector-button:hover { background: #EEB752; }
+
   .manual-entry {
     background: var(--bg-raised);
     border: 1px solid var(--bg-raised-2);
@@ -378,6 +397,15 @@
         <button type="submit" class="btn btn-primary">Add</button>
       </form>
     </details>
+    <details class="manual-entry">
+      <summary>Add from photo/screenshot</summary>
+      <form id="photo-recipe-form">
+        <input type="file" id="photo-input" accept="image/*" capture="environment" required>
+        <input type="text" id="photo-title-input" placeholder="Recipe name (recommended — auto-detection is unreliable)" autocomplete="off">
+        <input type="text" id="photo-source-input" placeholder="Where's this from? e.g. Instagram screenshot" autocomplete="off">
+        <button type="submit" class="btn btn-primary" id="photo-submit">Add</button>
+      </form>
+    </details>
   </section>
 
   <section>
@@ -410,10 +438,14 @@
 
   async function api(path, options = {}) {
     clearError();
+    // FormData (file uploads) needs no Content-Type set manually — the
+    // browser adds the correct multipart boundary itself; setting it
+    // by hand here would break the upload.
+    const isFormData = options.body instanceof FormData;
     let res;
     try {
       res = await fetch(API_BASE + path, {
-        headers: { 'Content-Type': 'application/json' },
+        headers: isFormData ? {} : { 'Content-Type': 'application/json' },
         ...options,
       });
     } catch (err) {
@@ -423,8 +455,12 @@
     if (!res.ok) {
       let detail = res.statusText;
       try { detail = (await res.json()).detail || detail; } catch (_) {}
-      showError(detail);
-      throw new Error(detail);
+      const error = new Error(detail);
+      error.status = res.status;
+      // 409 = "this looks like a duplicate" — the caller shows its own
+      // confirm() dialog for that instead of the generic red banner.
+      if (res.status !== 409) showError(detail);
+      throw error;
     }
     return res.status === 204 ? null : res.json();
   }
@@ -523,10 +559,21 @@
       link.textContent = 'Open recipe ↗';
       body.appendChild(link);
     } else if (entry.source) {
-      const sourceEl = document.createElement('p');
-      sourceEl.className = 'card-link';
-      sourceEl.textContent = `Source: ${entry.source}`;
-      body.appendChild(sourceEl);
+      const trimmedSource = entry.source.trim();
+      if (/^https?:\/\//i.test(trimmedSource)) {
+        const sourceLink = document.createElement('a');
+        sourceLink.href = trimmedSource;
+        sourceLink.target = '_blank';
+        sourceLink.rel = 'noopener';
+        sourceLink.className = 'card-link';
+        sourceLink.textContent = 'Source ↗';
+        body.appendChild(sourceLink);
+      } else {
+        const sourceEl = document.createElement('p');
+        sourceEl.className = 'card-link';
+        sourceEl.textContent = `Source: ${trimmedSource}`;
+        body.appendChild(sourceEl);
+      }
     }
 
     if (showRemove) {
@@ -596,16 +643,65 @@
 
     if (!title || ingredients.length === 0) return;
 
-    await api('/recipes/manual', {
-      method: 'POST',
-      body: JSON.stringify({ title, ingredients, source }),
-    });
+    try {
+      await api('/recipes/manual', {
+        method: 'POST',
+        body: JSON.stringify({ title, ingredients, source }),
+      });
+    } catch (err) {
+      if (err.status !== 409) return; // generic error already shown by api()
+      if (!confirm(`${err.message}\n\nAdd it anyway as a separate copy?`)) return;
+      await api('/recipes/manual', {
+        method: 'POST',
+        body: JSON.stringify({ title, ingredients, source, force: true }),
+      });
+    }
 
     titleInput.value = '';
     ingredientsInput.value = '';
     sourceInput.value = '';
     await renderRecipes();
     await renderMatches();
+  });
+
+  document.getElementById('photo-recipe-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fileInput = document.getElementById('photo-input');
+    const titleInput = document.getElementById('photo-title-input');
+    const sourceInput = document.getElementById('photo-source-input');
+    const button = document.getElementById('photo-submit');
+
+    const file = fileInput.files[0];
+    if (!file) return;
+
+    function buildFormData(force) {
+      const fd = new FormData();
+      fd.append('file', file);
+      if (titleInput.value.trim()) fd.append('title', titleInput.value.trim());
+      if (sourceInput.value.trim()) fd.append('source', sourceInput.value.trim());
+      if (force) fd.append('force', 'true');
+      return fd;
+    }
+
+    button.disabled = true;
+    button.textContent = 'Reading photo…';
+    try {
+      try {
+        await api('/recipes/photo', { method: 'POST', body: buildFormData(false) });
+      } catch (err) {
+        if (err.status !== 409) return; // generic error already shown by api()
+        if (!confirm(`${err.message}\n\nAdd it anyway as a separate copy?`)) return;
+        await api('/recipes/photo', { method: 'POST', body: buildFormData(true) });
+      }
+      fileInput.value = '';
+      titleInput.value = '';
+      sourceInput.value = '';
+      await renderRecipes();
+      await renderMatches();
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Add';
+    }
   });
 
   // ---------------- Matches ----------------
