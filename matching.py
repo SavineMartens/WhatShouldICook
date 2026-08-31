@@ -30,6 +30,18 @@ _WHITESPACE_RE = re.compile(r"\s+")
 MIN_WORD_LENGTH_FOR_PREFIX_MATCH = 4
 
 
+# Words that turn a base ingredient into a meaningfully different
+# product — having the plain ingredient doesn't mean you have these.
+# "chicken" in the pantry shouldn't satisfy a recipe that calls for
+# "chicken stock"; you can't substitute one for the other.
+DERIVATIVE_WORDS = {
+    "stock", "broth", "powder", "extract", "paste", "sauce", "juice",
+    "zest", "oil", "vinegar", "flour", "flakes", "chips", "essence",
+    "syrup", "jam", "jelly", "puree", "concentrate", "seasoning",
+    "bouillon", "cube", "granules",
+}
+
+
 def normalize(text: str) -> str:
     text = text.lower()
     text = _NON_ALNUM_RE.sub(" ", text)
@@ -59,12 +71,24 @@ def ingredient_matches_pantry_item(ingredient_line: str, pantry_item: str) -> bo
     """True if every word of pantry_item has a matching (prefix-aware)
     word somewhere in the ingredient line's core text. Multi-word
     pantry items ('cardamom pods') require all their words to be found,
-    so a pantry entry doesn't loosely match on just one shared word."""
+    so a pantry entry doesn't loosely match on just one shared word.
+
+    Also rejects the match if the ingredient line has a "derivative"
+    word (stock, powder, juice, etc.) that the pantry item itself
+    doesn't specify — otherwise plain "chicken" would satisfy a recipe
+    that actually needs "chicken stock"."""
     core_words = normalize(extract_core_ingredient(ingredient_line)).split()
     pantry_words = normalize(pantry_item).split()
     if not pantry_words or not core_words:
         return False
-    return all(any(_word_matches(pw, cw) for cw in core_words) for pw in pantry_words)
+    if not all(any(_word_matches(pw, cw) for cw in core_words) for pw in pantry_words):
+        return False
+
+    pantry_words_set = set(pantry_words)
+    for word in core_words:
+        if word in DERIVATIVE_WORDS and word not in pantry_words_set:
+            return False
+    return True
 
 
 def match_recipes(pantry_items: list, db: dict) -> list:
