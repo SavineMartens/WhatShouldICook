@@ -39,23 +39,78 @@ DERIVATIVE_WORDS = {
     "zest", "oil", "vinegar", "flour", "flakes", "chips", "essence",
     "syrup", "jam", "jelly", "puree", "concentrate", "seasoning",
     "bouillon", "cube", "granules",
+    # Dutch equivalents, for when these appear as their own separate
+    # word rather than fused into a compound (see the SYNONYM_GROUPS
+    # comment below on Dutch compounding — this doesn't catch
+    # "uipoeder", only a standalone "poeder").
+    "poeder", "saus", "siroop",
 }
 
 
-# Groups of regional/dialect names for the same ingredient — all
-# variants in a group get rewritten to the first entry (the canonical
-# form) before matching, so "aubergine" in a recipe matches "eggplant"
-# in your pantry (or the reverse) regardless of which name either side
-# uses. Deliberately conservative: left out anything genuinely
-# ambiguous, like "paprika" (which usually means the dried spice, not
-# the fresh vegetable, in English-language recipes) — a false synonym
-# is worse than a missed one.
+# Groups of regional/dialect names — including across English and
+# Dutch — for the same ingredient. All variants in a group get
+# rewritten to the first entry (the canonical form) before matching,
+# so "aubergine"/"eggplant"/"aubergine" all line up regardless of
+# which name either side uses. Deliberately conservative: left out
+# anything genuinely ambiguous, like "paprika" (the dried spice in
+# English, but unambiguously the vegetable in Dutch — the same word
+# means different things depending on which language it's from, and
+# this matching has no way to tell which language a given word is in).
+#
+# Known limitation: Dutch commonly fuses words into compounds
+# ("kippenbouillon", "tomatensaus") with no space at all — since
+# matching works word-by-word, it can recognize a standalone "kip" or
+# "ui" but can't look inside a compound to find the parts. Add new
+# groups the same way as these if you hit a common ingredient that's
+# still missing.
 SYNONYM_GROUPS = [
     ["eggplant", "eggplants", "aubergine", "aubergines"],
     ["chickpea", "chickpeas", "garbanzo bean", "garbanzo beans", "garbanzos"],
     ["arugula", "rocket"],
     ["zucchini", "zucchinis", "courgette", "courgettes"],
     ["bell pepper", "bell peppers", "capsicum", "capsicums"],
+
+    # English <-> Dutch
+    ["onion", "onions", "ui", "uien"],
+    ["garlic", "knoflook"],
+    ["chicken", "kip", "kippen"],
+    ["beef", "rundvlees", "rund"],
+    ["pork", "varkensvlees", "varken"],
+    ["fish", "vis"],
+    ["egg", "eggs", "ei", "eieren"],
+    ["milk", "melk"],
+    ["butter", "boter"],
+    ["cheese", "kaas"],
+    ["cream", "room"],
+    ["flour", "bloem"],
+    ["sugar", "suiker"],
+    ["salt", "zout"],
+    ["pepper", "peper"],
+    ["oil", "olie"],
+    ["vinegar", "azijn"],
+    ["rice", "rijst"],
+    ["potato", "potatoes", "aardappel", "aardappelen", "aardappels"],
+    ["tomato", "tomatoes", "tomaat", "tomaten"],
+    ["carrot", "carrots", "wortel", "wortels", "wortelen"],
+    ["lemon", "lemons", "citroen", "citroenen"],
+    ["apple", "apples", "appel", "appels"],
+    ["mushroom", "mushrooms", "champignon", "champignons"],
+    ["spinach", "spinazie"],
+    ["cabbage", "kool"],
+    ["cucumber", "cucumbers", "komkommer", "komkommers"],
+    ["lettuce", "sla"],
+    ["parsley", "peterselie"],
+    ["basil", "basilicum"],
+    ["thyme", "tijm"],
+    ["ginger", "gember"],
+    ["honey", "honing"],
+    ["yeast", "gist"],
+    ["cinnamon", "kaneel"],
+    ["nutmeg", "nootmuskaat"],
+    ["walnut", "walnuts", "walnoot", "walnoten"],
+    ["almond", "almonds", "amandel", "amandelen"],
+    ["chocolate", "chocolade"],
+    ["yogurt", "yoghurt"],
 ]
 
 # Longer phrases first, so a multi-word variant ("garbanzo beans")
