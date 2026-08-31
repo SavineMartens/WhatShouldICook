@@ -77,6 +77,7 @@ SYNONYM_GROUPS = [
     ["beef", "rundvlees", "rund"],
     ["pork", "varkensvlees", "varken"],
     ["fish", "vis"],
+    ["salmon", "zalm"],
     ["egg", "eggs", "ei", "eieren"],
     ["milk", "melk"],
     ["butter", "boter"],
