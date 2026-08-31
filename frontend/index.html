@@ -462,6 +462,10 @@
         <div id="crop-area" style="display: none;">
           <img id="crop-image" alt="Selected photo, ready to crop">
           <div class="row" style="margin-top: 0.6rem;">
+            <button type="button" class="btn-ghost" id="rotate-left-btn">⟲ Rotate left</button>
+            <button type="button" class="btn-ghost" id="rotate-right-btn">⟳ Rotate right</button>
+          </div>
+          <div class="row" style="margin-top: 0.6rem;">
             <button type="button" class="btn btn-primary" id="crop-confirm-btn">Use this crop</button>
             <button type="button" class="btn-ghost" id="crop-skip-btn">Use full photo</button>
           </div>
@@ -1019,6 +1023,13 @@
     }
   }
 
+  document.getElementById('rotate-left-btn').addEventListener('click', () => {
+    if (photoCropper) photoCropper.rotate(-90);
+  });
+  document.getElementById('rotate-right-btn').addEventListener('click', () => {
+    if (photoCropper) photoCropper.rotate(90);
+  });
+
   document.getElementById('crop-confirm-btn').addEventListener('click', () => {
     if (!photoCropper) return;
     const canvas = photoCropper.getCroppedCanvas();
@@ -1029,8 +1040,26 @@
   });
 
   document.getElementById('crop-skip-btn').addEventListener('click', () => {
-    pendingCroppedBlob = null; // fall back to the original, uncropped file
-    showPhotoReady(document.getElementById('crop-image').src);
+    if (!photoCropper) {
+      pendingCroppedBlob = null; // cropper never initialized — fall back to the raw file
+      showPhotoReady(document.getElementById('crop-image').src);
+      return;
+    }
+    // Route this through the cropper too (crop box expanded to the
+    // whole image) rather than bypassing it entirely — otherwise any
+    // rotation applied above would silently be lost when skipping.
+    const canvasData = photoCropper.getCanvasData();
+    photoCropper.setCropBoxData({
+      left: canvasData.left,
+      top: canvasData.top,
+      width: canvasData.width,
+      height: canvasData.height,
+    });
+    const canvas = photoCropper.getCroppedCanvas();
+    canvas.toBlob((blob) => {
+      pendingCroppedBlob = blob;
+      showPhotoReady(canvas.toDataURL('image/jpeg', 0.7));
+    }, 'image/jpeg', 0.92);
   });
 
   document.getElementById('photo-recipe-form').addEventListener('submit', async (e) => {
