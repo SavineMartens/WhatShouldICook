@@ -8,6 +8,11 @@
 <meta name="theme-color" content="#22261F">
 <link rel="icon" href="/icons/favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
+<!-- Cropper.js 1.x (classic, no-bundler API) — if this pinned version
+     ever 404s, check https://cdnjs.com/libraries/cropperjs for the
+     current version string and swap it in below. -->
+<link href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.css" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Work+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
@@ -245,6 +250,15 @@
     font-weight: 600;
   }
 
+  #crop-area {
+    margin-top: 0.6rem;
+  }
+  #crop-image {
+    display: block;
+    max-width: 100%;
+    max-height: 60vh;
+  }
+
   input:focus-visible, button:focus-visible, summary:focus-visible {
     outline: 2px solid var(--mustard);
     outline-offset: 2px;
@@ -417,6 +431,13 @@
       <summary>Add from photo/screenshot</summary>
       <form id="photo-recipe-form">
         <input type="file" id="photo-input" accept="image/*" required>
+        <div id="crop-area" style="display: none;">
+          <img id="crop-image" alt="Selected photo, ready to crop">
+          <div class="row" style="margin-top: 0.6rem;">
+            <button type="button" class="btn btn-primary" id="crop-confirm-btn">Use this crop</button>
+            <button type="button" class="btn-ghost" id="crop-skip-btn">Use full photo</button>
+          </div>
+        </div>
         <input type="text" id="photo-title-input" placeholder="Recipe name (recommended — auto-detection is unreliable)" autocomplete="off">
         <input type="text" id="photo-source-input" placeholder="Where's this from? e.g. Instagram screenshot" autocomplete="off">
         <button type="submit" class="btn btn-primary" id="photo-submit">Add</button>
@@ -441,7 +462,10 @@
 
   <section>
     <h2>All saved recipes</h2>
-    <div id="recipes"></div>
+    <details id="recipes-toggle">
+      <summary>Show recipes</summary>
+      <div id="recipes"></div>
+    </details>
   </section>
 
 </div>
@@ -793,6 +817,8 @@
   async function renderRecipes() {
     const { recipes } = await api('/recipes');
     const container = document.getElementById('recipes');
+    const summary = document.querySelector('#recipes-toggle > summary');
+    summary.textContent = `Show recipes (${recipes.length})`;
     container.innerHTML = '';
     if (recipes.length === 0) {
       container.innerHTML = '<p class="empty-state">No recipes saved yet. Paste a link above to get started.</p>';
@@ -861,6 +887,52 @@
     await renderMatches();
   });
 
+  // ---------------- Photo cropping (Cropper.js) ----------------
+
+  let photoCropper = null;
+  let pendingCroppedBlob = null; // set only if the user confirms a crop
+
+  document.getElementById('photo-input').addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    pendingCroppedBlob = null;
+    const cropArea = document.getElementById('crop-area');
+
+    if (photoCropper) {
+      photoCropper.destroy();
+      photoCropper = null;
+    }
+    if (!file) {
+      cropArea.style.display = 'none';
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      const cropImage = document.getElementById('crop-image');
+      cropImage.src = evt.target.result;
+      cropArea.style.display = 'block';
+      photoCropper = new Cropper(cropImage, {
+        viewMode: 1,
+        autoCropArea: 1,
+        background: false,
+      });
+    };
+    reader.readAsDataURL(file);
+  });
+
+  document.getElementById('crop-confirm-btn').addEventListener('click', () => {
+    if (!photoCropper) return;
+    photoCropper.getCroppedCanvas().toBlob((blob) => {
+      pendingCroppedBlob = blob;
+      document.getElementById('crop-area').style.display = 'none';
+    }, 'image/jpeg', 0.92);
+  });
+
+  document.getElementById('crop-skip-btn').addEventListener('click', () => {
+    pendingCroppedBlob = null; // fall back to the original, uncropped file
+    document.getElementById('crop-area').style.display = 'none';
+  });
+
   document.getElementById('photo-recipe-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const fileInput = document.getElementById('photo-input');
@@ -868,11 +940,13 @@
     const sourceInput = document.getElementById('photo-source-input');
     const button = document.getElementById('photo-submit');
 
-    const file = fileInput.files[0];
+    // Use the cropped version if one was confirmed, otherwise the
+    // original file straight from the picker.
+    const file = pendingCroppedBlob || fileInput.files[0];
     if (!file) return;
 
     const formData = new FormData();
-    formData.append('file', file);
+    formData.append('file', file, file.name || 'photo.jpg');
     if (titleInput.value.trim()) formData.append('title', titleInput.value.trim());
     const sourceValue = sourceInput.value.trim() || null;
 
@@ -883,6 +957,12 @@
       fileInput.value = '';
       titleInput.value = '';
       sourceInput.value = '';
+      pendingCroppedBlob = null;
+      document.getElementById('crop-area').style.display = 'none';
+      if (photoCropper) {
+        photoCropper.destroy();
+        photoCropper = null;
+      }
       renderRecipePreview(document.getElementById('photo-preview-area'), preview, {
         showSource: true,
         defaultSource: sourceValue,

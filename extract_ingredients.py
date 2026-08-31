@@ -72,8 +72,13 @@ UNIT_WORDS = (
 )
 
 # Matches things like: "1 cup flour", "60g butter", "2 tbsp sugar", "1/2 tsp salt"
+# Cookbooks often typeset fractions as single Unicode characters
+# ("½ tbsp") rather than "1/2 tbsp" — without these, a line like that
+# has no ASCII digit at all and gets missed as a quantity entirely.
+_FRACTION_CHARS = "½⅓⅔¼¾⅕⅙⅐⅛⅑⅒⅖⅗⅘⅚⅜⅝⅞"
+
 QUANTITY_PATTERN = re.compile(
-    rf"^\s*(\d+[\d/.\s]*)\s*(?:{UNIT_WORDS})?\s+",
+    rf"^\s*([\d{_FRACTION_CHARS}][\d/.\s{_FRACTION_CHARS}]*)\s*(?:{UNIT_WORDS})?\s+",
     re.IGNORECASE,
 )
 
@@ -219,22 +224,37 @@ METADATA_LINE_RE = re.compile(
 )
 
 MEASURE_UNIT_RE = re.compile(rf"\b(?:{UNIT_WORDS})\b", re.IGNORECASE)
-HAS_DIGIT_RE = re.compile(r"\d")
+HAS_DIGIT_RE = re.compile(rf"[\d{_FRACTION_CHARS}]")
 JUICE_OF_RE = re.compile(r"\bjuice of\b", re.IGNORECASE)
 
-# A short line ending in a colon almost always signals a sub-section label
-# ("Voor de vulling:", "For the filling:", "Sauce:") regardless of
-# language — treat these as free passes that extend an ingredient block
-# without counting against the gap budget, and exclude them from the
-# final ingredient output.
+# A short line signals a sub-section label — "Voor de vulling:", "For
+# the filling:", "Sauce:" — regardless of language; treat these as free
+# passes that extend an ingredient block without counting against the
+# gap budget, and exclude them from the final ingredient output.
+# Not every cookbook uses a trailing colon for this ("For the green
+# sauce", "To serve" with no colon at all), so two extra patterns catch
+# the common English conventions that don't.
 MAX_HEADER_WORDS = 6
+
+_FOR_THE_HEADER_RE = re.compile(r"^for\s+the\s+.{1,40}$", re.IGNORECASE)
+_COMMON_HEADER_PHRASES = {
+    "to serve", "to garnish", "for serving", "for garnish",
+    "garnish", "toppings", "topping", "for the topping",
+}
 
 
 def is_section_header(line: str) -> bool:
-    line = line.strip()
-    if not line.endswith(":"):
+    stripped = line.strip()
+    if not stripped or len(stripped.split()) > MAX_HEADER_WORDS:
         return False
-    return len(line.split()) <= MAX_HEADER_WORDS
+    if stripped.endswith(":"):
+        return True
+    lowered = stripped.rstrip(":").lower()
+    if lowered in _COMMON_HEADER_PHRASES:
+        return True
+    if _FOR_THE_HEADER_RE.match(stripped):
+        return True
+    return False
 
 
 def is_measurement_line(line: str) -> bool:
@@ -254,16 +274,40 @@ def is_measurement_line(line: str) -> bool:
 MAX_CONSECUTIVE_GAP = 2
 
 
+# Tesseract sometimes misreads a small vulgar-fraction glyph (½, ¼) as
+# a standalone "Y", "¥", or "Ya" at the start of a line — observed
+# directly from real photo OCR output, not a guess. Narrow pattern
+# (must be followed by whitespace) so it doesn't catch real words like
+# "Yellow onion".
+_MISREAD_FRACTION_RE = re.compile(r"^(?:[Y¥]%?|Ya)\s")
+
+
 def _classify_line(line: str) -> str:
     if is_section_header(line):
         return "header"
     if is_measurement_line(line):
         return "measured"
-    if (
-        len(line.split()) <= 10
-        and not line.endswith((".", "!", "?"))
-        and not METADATA_LINE_RE.search(line)
+
+    stripped = line.strip()
+    is_short = (
+        stripped
+        and len(stripped.split()) <= 10
+        and not stripped.endswith((".", "!", "?"))
+        and not METADATA_LINE_RE.search(stripped)
+    )
+
+    # A line with no recognized unit word can still clearly be an
+    # ingredient if it leads with a quantity — whole-count items like
+    # "3 spring onions" or "½ hispi cabbage" never get a unit word at
+    # all. Treat these the same as "measured" (extends the run, resets
+    # the gap budget) rather than burning limited gap tolerance on them.
+    if is_short and (
+        stripped[0] in _FRACTION_CHARS + "0123456789"
+        or _MISREAD_FRACTION_RE.match(stripped)
     ):
+        return "counted"
+
+    if is_short:
         return "short"
     return "other"
 
@@ -273,16 +317,19 @@ def try_unit_density_fallback(soup: BeautifulSoup) -> Optional[list]:
     of measurement-like lines — no 'Ingredients' heading required at all.
     Section-label lines ("Voor de vulling:") get a free pass so multiple
     ingredient sub-lists merge into one block; short no-unit lines (e.g.
-    'Maldon salt, for finishing', '1 ei') can bridge small gaps too."""
+    'Maldon salt, for finishing', '1 ei') can bridge small gaps too;
+    bare-count items with no unit at all ('3 spring onions') count as
+    real ingredient lines in their own right, not just gap-filler."""
     full_text = soup.get_text("\n", strip=True)
     lines = [l.strip() for l in full_text.split("\n") if l.strip()]
     n = len(lines)
     kinds = [_classify_line(l) for l in lines]
+    STRONG_KINDS = ("measured", "counted")
 
     runs = []  # (start, end, score)
     i = 0
     while i < n:
-        if kinds[i] != "measured":
+        if kinds[i] not in STRONG_KINDS:
             i += 1
             continue
         start = end = i
@@ -290,7 +337,7 @@ def try_unit_density_fallback(soup: BeautifulSoup) -> Optional[list]:
         j = i
         while j + 1 < n:
             nxt = kinds[j + 1]
-            if nxt == "measured":
+            if nxt in STRONG_KINDS:
                 j += 1
                 end = j
                 gap_count = 0
@@ -304,7 +351,7 @@ def try_unit_density_fallback(soup: BeautifulSoup) -> Optional[list]:
                 gap_count += 1
             else:
                 break
-        score = sum(1 for k in range(start, end + 1) if kinds[k] == "measured")
+        score = sum(1 for k in range(start, end + 1) if kinds[k] in STRONG_KINDS)
         runs.append((start, end, score))
         i = end + 1
 
@@ -397,11 +444,34 @@ def try_extract_title(soup: BeautifulSoup) -> Optional[str]:
     return None
 
 
+def preprocess_for_ocr(pil_image):
+    """Light preprocessing to help Tesseract read real camera photos,
+    not just clean screenshots: grayscale, a contrast stretch, and a
+    modest upscale for smaller images (more pixels to work with helps
+    on lower-resolution or slightly-blurry phone photos). Deliberately
+    conservative — aggressive thresholding/binarization can sometimes
+    hurt accuracy more than it helps, so this stays light-touch rather
+    than trying to force everything to pure black-and-white."""
+    from PIL import ImageOps
+    from PIL import Image as PILImage
+
+    image = pil_image.convert("L")  # grayscale
+    image = ImageOps.autocontrast(image, cutoff=1)
+
+    min_dimension = 1500
+    if max(image.size) < min_dimension:
+        scale = min_dimension / max(image.size)
+        new_size = (round(image.width * scale), round(image.height * scale))
+        image = image.resize(new_size, PILImage.LANCZOS)
+
+    return image
+
+
 def extract_ingredients_from_image(image) -> dict:
-    """OCR an image (screenshot, or later a book photo) and run the
-    extracted text through the same heading/regex/unit-density fallback
-    functions used for Instagram captions. `image` can be a file path,
-    raw bytes, or a PIL Image — whatever's convenient for the caller."""
+    """OCR an image (screenshot or a book photo) and run the extracted
+    text through the same heading/regex/unit-density fallback functions
+    used for Instagram captions. `image` can be a file path, raw bytes,
+    or a PIL Image — whatever's convenient for the caller."""
     import io
     import html as html_module
 
@@ -415,6 +485,7 @@ def extract_ingredients_from_image(image) -> dict:
     else:
         pil_image = PILImage.open(image)  # assume a path
 
+    pil_image = preprocess_for_ocr(pil_image)
     text = pytesseract.image_to_string(pil_image)
 
     escaped = html_module.escape(text)
